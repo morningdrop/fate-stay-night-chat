@@ -1,0 +1,583 @@
+/* ---------- Fate/stay night 模拟对话网页 · 连接设置 / 模型标签 / 工具旁白 / 权限审批 ---------- */
+
+[hidden]{display:none !important}
+
+/* 当任何全屏面板打开时，底部对话框一并退让，支持从主画面直接点开连接面板 */
+body.overlay-open .band{opacity:0;pointer-events:none}
+
+/* ---------- 主画面低调可点的模型标签（停靠对话框右上沿，忙时亦可点） ---------- */
+.model-tag{
+  position:absolute;
+  top:calc(-1 * clamp(11px,1.35vh,20px));
+  right:calc(var(--pad-x) + 16px);
+  z-index:12;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  max-width:min(46vw,360px);
+  padding:clamp(2px,.3vh,5px) clamp(9px,.75vw,14px);
+  background:rgba(8,13,20,.82);
+  border:1px solid rgba(230,196,122,.24);
+  color:rgba(232,221,196,.58);
+  font-family:var(--ui);
+  font-size:clamp(10.5px,1.02vh,13.5px);
+  letter-spacing:.08em;
+  line-height:1.35;
+  cursor:pointer;
+  pointer-events:auto;
+  transition:color .18s ease,border-color .18s ease,background .18s ease;
+}
+body[data-theme="mahoyo"] .model-tag{
+  border-color:rgba(88,255,253,.24);
+}
+.model-tag:hover,.model-tag:focus-visible{
+  color:var(--accent);
+  border-color:var(--accent);
+  background:rgba(10,16,24,.95);
+  outline:none;
+}
+.model-tag .mt-dot{
+  flex:0 0 auto;
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:rgba(185,194,204,.45);
+  box-shadow:0 0 6px rgba(185,194,204,.25);
+}
+.model-tag.is-active .mt-dot{
+  background:var(--accent);
+  box-shadow:0 0 7px var(--accent-dim);
+}
+.model-tag.is-offline{
+  color:rgba(236,174,168,.84);
+  border-color:rgba(220,140,140,.38);
+}
+.model-tag.is-offline .mt-dot{
+  background:#dc8c8c;
+  box-shadow:0 0 6px rgba(220,140,140,.45);
+}
+.model-tag .mt-text{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+/* ---------- 未连接引导条（停靠对话框上方，不遮挡立绘脸部） ---------- */
+.conn-guide{
+  position:absolute;
+  z-index:22;
+  left:var(--pad-x);
+  bottom:calc(var(--band-h) + clamp(12px,1.6vh,22px));
+  max-width:min(620px,calc(100vw - 2 * var(--pad-x)));
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 12px;
+  padding:clamp(7px,.9vh,12px) clamp(11px,1vw,18px);
+  background:rgba(6,11,18,.86);
+  -webkit-backdrop-filter:blur(16px);
+  backdrop-filter:blur(16px);
+  border:1px solid var(--accent-dim);
+  border-left:2px solid var(--accent);
+  box-shadow:0 10px 28px rgba(0,0,0,.48);
+  font-size:clamp(11.5px,1.1vh,14.5px);
+  letter-spacing:.06em;
+  color:rgba(240,230,207,.86);
+  pointer-events:auto;
+}
+body.menu-open .conn-guide,
+body.overlay-open .conn-guide{
+  opacity:0;
+  pointer-events:none;
+}
+.conn-guide .cg-msg{
+  flex:1 1 200px;
+  line-height:1.5;
+}
+.conn-guide .cg-open{
+  flex:0 0 auto;
+  background:var(--accent-soft);
+  border:1px solid var(--accent);
+  color:var(--accent);
+  font-family:var(--serif);
+  font-size:clamp(11.5px,1.05vh,14px);
+  letter-spacing:.14em;
+  padding:4px 12px;
+  cursor:pointer;
+  transition:.15s;
+}
+.conn-guide .cg-open:hover{
+  background:var(--accent);
+  color:#081018;
+}
+.conn-guide .cg-close{
+  flex:0 0 auto;
+  background:none;
+  border:none;
+  color:rgba(207,214,222,.5);
+  font-size:15px;
+  line-height:1;
+  padding:2px 5px;
+  cursor:pointer;
+}
+.conn-guide .cg-close:hover{
+  color:#fff;
+}
+
+/* ---------- 聊天 SSE 工具旁白（位于对话框台词上方，低调叙事） ---------- */
+.tool-bar{
+  flex:0 0 auto;
+  max-width:min(1240px,58vw);
+  margin:2px auto -2px var(--pad-x);
+  padding:2px 10px;
+  border-left:2px solid var(--accent-dim);
+  background:rgba(10,16,24,.46);
+  color:rgba(216,224,234,.74);
+  font-family:var(--ui);
+  font-size:clamp(11px,1.08vh,14px);
+  letter-spacing:.06em;
+  line-height:1.45;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.tool-bar .tb-prefix{
+  color:var(--accent);
+  margin-right:6px;
+  font-family:var(--serif);
+}
+
+/* ---------- 聊天 SSE 权限审批浮层（确保忙时及任何层打开时均可点击） ---------- */
+.perm-dock{
+  position:absolute;
+  z-index:62;
+  left:var(--pad-x);
+  bottom:calc(var(--band-h) + clamp(10px,1.4vh,20px));
+  width:min(600px,calc(100vw - 2 * var(--pad-x)));
+  max-height:calc(100vh - var(--band-h) - 24px);
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  pointer-events:auto;
+}
+.perm-card{
+  padding:10px 14px;
+  background:rgba(7,13,21,.95);
+  -webkit-backdrop-filter:blur(18px);
+  backdrop-filter:blur(18px);
+  border:1px solid var(--accent);
+  box-shadow:0 12px 34px rgba(0,0,0,.65);
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.perm-head{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px;
+}
+.perm-tag{
+  font-family:var(--serif);
+  font-size:11.5px;
+  letter-spacing:.18em;
+  color:var(--accent);
+}
+.perm-title{
+  font-size:clamp(12.5px,1.2vh,15px);
+  line-height:1.5;
+  color:#efe7d6;
+  word-break:break-word;
+}
+.perm-opts{
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px;
+}
+.perm-btn{
+  background:rgba(14,22,32,.9);
+  border:1px solid var(--accent-dim);
+  color:#e5dcc8;
+  font-family:var(--ui);
+  font-size:12.5px;
+  letter-spacing:.1em;
+  padding:5px 13px;
+  cursor:pointer;
+  transition:.14s;
+}
+.perm-btn:hover:not(:disabled){
+  border-color:var(--accent);
+  color:#fff;
+  background:var(--accent-soft);
+}
+.perm-btn.is-allow{
+  border-color:var(--accent);
+  color:var(--accent);
+}
+.perm-btn.is-allow:hover:not(:disabled){
+  background:var(--accent);
+  color:#070d14;
+}
+.perm-btn.is-reject{
+  border-color:rgba(220,140,140,.45);
+  color:rgba(238,186,186,.92);
+}
+.perm-btn.is-reject:hover:not(:disabled){
+  border-color:#e09494;
+  background:rgba(220,140,140,.15);
+  color:#ffd9d9;
+}
+.perm-btn:disabled{
+  opacity:.45;
+  cursor:default;
+}
+.perm-err{
+  font-size:11.5px;
+  color:#e69a9a;
+  line-height:1.4;
+}
+
+/* ---------- 连接设置面板（自适应大小屏与矮窄小窗） ---------- */
+.conn-panel{
+  z-index:52;
+  overflow:hidden;
+  padding:clamp(16px,2.8vh,44px) max(clamp(16px,2.4vw,56px),calc((100vw - 980px)/2)) clamp(14px,2.2vh,34px);
+}
+.conn-head{
+  flex:0 0 auto;
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin-bottom:clamp(10px,1.5vh,20px);
+}
+.conn-head .sub{
+  margin-bottom:0;
+}
+.conn-badges{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.c-pill{
+  font-size:11.5px;
+  letter-spacing:.08em;
+  padding:2px 9px;
+  border:1px solid rgba(207,214,222,.22);
+  color:rgba(207,214,222,.66);
+  background:rgba(12,19,28,.7);
+}
+.c-pill.ok{
+  border-color:var(--accent-dim);
+  color:var(--accent);
+  background:var(--accent-soft);
+}
+.c-pill.warn{
+  border-color:rgba(220,140,140,.4);
+  color:#e3a2a2;
+}
+.c-refresh{
+  background:none;
+  border:1px solid var(--accent-dim);
+  color:#b9c2cc;
+  font-size:11.5px;
+  letter-spacing:.1em;
+  padding:2px 9px;
+  cursor:pointer;
+}
+.c-refresh:hover{
+  color:var(--accent);
+  border-color:var(--accent);
+}
+
+.conn-scroll{
+  flex:1 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  padding-right:6px;
+}
+.conn-scroll::-webkit-scrollbar{width:5px}
+.conn-scroll::-webkit-scrollbar-thumb{background:var(--accent-dim)}
+
+.c-row{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px 18px;
+  padding:clamp(9px,1.2vh,16px) 0;
+  border-bottom:1px dashed rgba(230,196,122,.24);
+}
+body[data-theme="mahoyo"] .c-row{
+  border-bottom-color:rgba(88,255,253,.22);
+}
+.c-label{
+  flex:0 0 132px;
+  padding-top:5px;
+  color:#cfd6de;
+  font-size:clamp(13px,1.25vh,16.5px);
+  letter-spacing:.08em;
+}
+.c-label small{
+  display:block;
+  margin-top:3px;
+  font-size:11px;
+  letter-spacing:.04em;
+  color:rgba(207,214,222,.46);
+}
+.c-ctrl{
+  flex:1 1 auto;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:7px;
+}
+.c-ctrl.stretch{
+  align-items:stretch;
+}
+.c-input-wrap{
+  width:100%;
+  display:flex;
+  gap:6px;
+  align-items:center;
+}
+.c-input,.c-select{
+  width:100%;
+  background:rgba(11,18,27,.9);
+  border:1px solid var(--accent-dim);
+  color:#f2ead8;
+  font-family:var(--ui);
+  font-size:13.5px;
+  letter-spacing:.03em;
+  padding:7px 10px;
+  outline:none;
+}
+.c-input:focus,.c-select:focus{
+  border-color:var(--accent);
+  box-shadow:0 0 0 1px var(--accent-soft);
+}
+.c-input::placeholder{
+  color:rgba(207,214,222,.36);
+}
+.c-select{
+  flex:0 0 auto;
+  width:auto;
+  max-width:210px;
+  cursor:pointer;
+}
+.c-mini-btn{
+  flex:0 0 auto;
+  background:none;
+  border:1px solid var(--accent-dim);
+  color:#c2cbd4;
+  font-size:12px;
+  letter-spacing:.08em;
+  padding:6px 10px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.c-mini-btn:hover{
+  border-color:var(--accent);
+  color:var(--accent);
+}
+
+.c-chips{
+  width:100%;
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  max-height:66px;
+  overflow-y:auto;
+}
+.c-chip{
+  background:rgba(12,20,30,.82);
+  border:1px solid rgba(230,196,122,.24);
+  color:#aeb8c4;
+  font-family:ui-monospace,Menlo,monospace;
+  font-size:11.5px;
+  padding:3px 8px;
+  cursor:pointer;
+  transition:.12s;
+}
+.c-chip:hover{
+  color:#fff;
+  border-color:var(--accent);
+}
+.c-chip.on{
+  color:#081018;
+  background:var(--accent);
+  border-color:var(--accent);
+}
+
+.c-guide-box{
+  width:100%;
+  padding:9px 12px;
+  background:rgba(10,17,26,.78);
+  border:1px solid rgba(230,196,122,.22);
+  font-size:12.5px;
+  line-height:1.65;
+  color:rgba(220,226,234,.82);
+}
+.c-guide-line{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 8px;
+  margin-top:5px;
+}
+.c-cmd{
+  font-family:ui-monospace,Menlo,monospace;
+  font-size:12px;
+  color:var(--accent);
+  background:var(--accent-soft);
+  border:1px solid rgba(230,196,122,.22);
+  padding:2px 7px;
+  user-select:all;
+}
+.c-hint{
+  width:100%;
+  font-size:11.5px;
+  line-height:1.55;
+  color:rgba(207,214,222,.56);
+}
+
+.conn-status{
+  flex:0 0 auto;
+  margin-top:8px;
+  padding:7px 11px;
+  font-size:12.5px;
+  line-height:1.5;
+  border:1px solid rgba(207,214,222,.2);
+  background:rgba(10,16,24,.82);
+  color:#d5dce4;
+}
+.conn-status.is-ok{
+  border-color:var(--accent);
+  color:var(--accent);
+  background:var(--accent-soft);
+}
+.conn-status.is-err{
+  border-color:rgba(224,136,136,.55);
+  color:#efb2b2;
+  background:rgba(120,30,30,.18);
+}
+
+.conn-foot{
+  flex:0 0 auto;
+  padding-top:clamp(10px,1.4vh,16px);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.conn-actions-left,
+.conn-actions-right{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.conn-btn{
+  background:none;
+  border:1px solid var(--accent-dim);
+  color:#cbd3dc;
+  font-family:var(--serif);
+  font-size:clamp(12.5px,1.15vh,16px);
+  letter-spacing:.16em;
+  padding:clamp(6px,.8vh,11px) clamp(12px,1.1vw,22px);
+  cursor:pointer;
+  transition:.14s;
+}
+.conn-btn:hover:not(:disabled){
+  border-color:var(--accent);
+  color:#fff;
+  background:var(--accent-soft);
+}
+.conn-btn.primary{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#081018;
+  font-weight:600;
+}
+.conn-btn.primary:hover:not(:disabled){
+  filter:brightness(1.07);
+}
+.conn-btn.danger{
+  border-color:rgba(220,140,140,.42);
+  color:#e4b4b4;
+}
+.conn-btn.danger:hover:not(:disabled){
+  border-color:#e29898;
+  color:#ffdada;
+  background:rgba(220,140,140,.14);
+}
+.conn-btn:disabled{
+  opacity:.4;
+  cursor:default;
+}
+
+/* ---------- 小窗 / 窄屏 / 矮屏自适应 ---------- */
+@media (max-width:680px){
+  .c-row{
+    flex-direction:column;
+    align-items:stretch;
+    gap:6px;
+    padding:8px 0;
+  }
+  .c-label{
+    flex:none;
+    padding-top:0;
+  }
+  .c-ctrl{
+    align-items:stretch;
+  }
+  .c-ctrl .seg{
+    justify-content:flex-start;
+  }
+  .c-input-wrap{
+    flex-wrap:wrap;
+  }
+  .c-select{
+    max-width:100%;
+    width:100%;
+  }
+  .model-tag{
+    max-width:52vw;
+    right:calc(var(--pad-x) + 10px);
+  }
+  .tool-bar{
+    max-width:calc(100vw - 2 * var(--pad-x));
+  }
+  .perm-dock{
+    left:12px;
+    width:calc(100vw - 24px);
+  }
+}
+
+@media (max-height:560px){
+  .conn-panel{
+    padding:10px 14px;
+  }
+  .conn-head{
+    margin-bottom:6px;
+  }
+  .conn-head h2{
+    font-size:16px;
+  }
+  .c-row{
+    padding:6px 0;
+  }
+  .c-chips{
+    max-height:48px;
+  }
+  .conn-foot{
+    padding-top:8px;
+  }
+  .conn-btn{
+    padding:5px 11px;
+    font-size:12px;
+  }
+}

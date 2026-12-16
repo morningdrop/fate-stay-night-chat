@@ -1,0 +1,1939 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="一款以《Fate/stay night》为主题的非官方同人聊天网页。让 AI 扮演原作角色，以视觉小说的形式与你对话，支持场景切换和本地记忆。" />
+<title>Fate/stay night 模拟对话网页</title>
+<style>
+  :root{
+    --ink:#050a10;
+    --paper:#efe7d6;
+    /* 金色调（Fate / Saber 私服） */
+    --accent:#e6c47a;
+    --accent2:#8fb4e0;
+    --accent-dim:rgba(230,196,122,.34);
+    --accent-soft:rgba(230,196,122,.10);
+    --serif:"Songti SC","Hiragino Mincho ProN","Yu Mincho",serif;
+    --ui:-apple-system,"PingFang SC","Hiragino Sans",sans-serif;
+    /* 对话框高度按视口走：固定 px 在大窗口上会缩成一条缝（真 galgame 占 22~28%） */
+    --band-h:clamp(200px,23.5vh,460px);   /* 下限 = 三行台词刚好装得下 */
+    --pad-x:clamp(28px,5vw,110px);
+    /* 立绘几何由 JS 算（按眼线对位），这两个只是兜底 */
+    --sprite-h:86vh;
+    --sprite-top:2vh;
+    --sprite-cx:74%;      /* 人物中心点：换立绘人物不跑位 */
+  }
+  body[data-theme="mahoyo"]{
+    --accent:#58fffd; --accent2:#2aa5f4;
+    --accent-dim:rgba(88,255,253,.34); --accent-soft:rgba(88,255,253,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--ink);color:var(--paper);font-family:var(--ui);overflow:hidden}
+
+  #stage{position:fixed;inset:0;overflow:hidden;cursor:default}
+  /* 图层顺序：景 0 / 立绘 5 / 提示 6 / 对话框 10 / 菜单 40 / 记录 45 / 设置 50 */
+
+  /* ---------- 背景：优先用 assets 里的图，没有就用 SVG 景 ---------- */
+  .bglayer{position:absolute;inset:0;background-position:center 42%;background-size:cover;
+    background-repeat:no-repeat;opacity:0;transition:opacity .7s ease;z-index:0}
+  .bglayer.on{opacity:1}
+  .scenery{position:absolute;inset:0;width:100%;height:100%;z-index:0;transition:opacity .5s}
+  .scenery svg{width:100%;height:100%;display:block}
+  body.has-bg .scenery{opacity:0;pointer-events:none}
+  #day{opacity:0}
+  body[data-light="day"] #day{opacity:1}
+  body[data-light="day"] #night{opacity:0}
+  body[data-light="day"].has-bg #day{opacity:0}
+  .vignette{position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:radial-gradient(120% 85% at 50% 42%,transparent 38%,rgba(2,6,10,.72) 100%)}
+  body[data-light="indoor"] .vignette{
+    background:radial-gradient(118% 88% at 46% 44%,transparent 40%,rgba(28,18,10,.60) 100%)}
+  body[data-light="day"] .vignette{
+    background:radial-gradient(120% 85% at 50% 42%,transparent 45%,rgba(120,140,150,.26) 100%)}
+
+  /* ---------- 景深合成：远景虚化 / 中间雾 / 前景焦外 / 颗粒 ---------- */
+  body.has-bg .bglayer{filter:saturate(.98) brightness(.92) contrast(1.02)}
+  .bggrade{position:absolute;inset:0;z-index:1;pointer-events:none;
+    background:linear-gradient(180deg,rgba(3,8,14,.30),rgba(3,8,14,0) 34%,
+      rgba(4,10,18,.10) 62%,rgba(2,6,11,.52))}
+  body[data-light="indoor"] .bggrade{
+    background:linear-gradient(180deg,rgba(255,214,150,.07),rgba(255,214,150,0) 34%,
+      rgba(34,22,12,.16) 62%,rgba(14,9,5,.62))}
+  body[data-light="day"] .bggrade{
+    background:linear-gradient(180deg,rgba(210,205,180,.12),rgba(255,255,255,0) 40%,
+      rgba(60,70,80,.10) 65%,rgba(30,40,52,.42))}
+
+  /* 立绘脚下的地面雾，把人“按”进地里 */
+  .haze{position:absolute;left:0;right:0;bottom:0;height:40vh;z-index:3;pointer-events:none;
+    background:linear-gradient(0deg,rgba(3,9,15,.62),rgba(3,9,15,.22) 38%,rgba(3,9,15,0) 100%)}
+  body[data-light="indoor"] .haze{
+    background:linear-gradient(0deg,rgba(24,16,10,.46),rgba(30,20,12,.10) 34%,rgba(30,20,12,0) 100%)}
+  body[data-light="day"] .haze{
+    background:linear-gradient(0deg,rgba(96,110,118,.42),rgba(120,135,145,.14) 45%,rgba(120,140,150,0) 100%)}
+
+  /* 半身构图：放大并保留头部位置，加强视线接触 */
+
+  /* 人物身后的柔光，把主体从暗景里分离出来 */
+  .spot{position:absolute;z-index:4;pointer-events:none;transition:opacity .28s;
+    left:var(--sprite-cx);bottom:calc(var(--band-h) - 8vh);transform:translateX(-50%);
+    width:38vw;height:76vh;
+    background:radial-gradient(50% 46% at 62% 40%,rgba(126,176,214,.20),rgba(126,176,214,.07) 52%,rgba(0,0,0,0) 78%)}
+  body[data-light="indoor"] .spot{
+    background:radial-gradient(50% 46% at 58% 38%,rgba(255,232,186,.22),rgba(255,214,150,.08) 54%,rgba(0,0,0,0) 78%)}
+  body[data-light="day"] .spot{
+    background:radial-gradient(50% 46% at 62% 40%,rgba(255,248,226,.30),rgba(255,248,226,.10) 52%,rgba(0,0,0,0) 78%)}
+
+  /* 前景焦外块：压住画面下缘，制造第三层 */
+  .fg{position:absolute;inset:0;z-index:8;pointer-events:none}
+  .fg i{position:absolute;display:block;border-radius:50%;filter:blur(18px)}
+  .fg .f1{left:-12vw;bottom:-8vh;width:36vw;height:24vh;
+    background:radial-gradient(60% 90% at 40% 100%,rgba(1,5,10,.72) 45%,rgba(1,5,10,0) 76%)}
+  .fg .f2{display:none}
+  body[data-light="day"] .fg .f1,body[data-light="day"] .fg .f2{
+    background:radial-gradient(60% 90% at 50% 100%,rgba(38,46,54,.72) 42%,rgba(38,46,54,0) 76%)}
+
+  /* ---------- 立绘：assets 里的透明 PNG，双层交叉淡入 ---------- */
+  .sprite{position:absolute;transition:opacity .28s,filter .6s ease;
+    left:var(--sprite-cx);top:var(--sprite-top);bottom:auto;
+    height:var(--sprite-h);z-index:5;pointer-events:none;
+    transform:translateX(-50%);transform-origin:50% 100%;isolation:isolate}
+  .sprite .foot{position:absolute;left:-18%;right:-18%;bottom:-2px;height:26px;z-index:-1;
+    background:radial-gradient(50% 50% at 50% 50%,rgba(0,0,0,.62),rgba(0,0,0,.28) 42%,rgba(0,0,0,0) 72%);
+    filter:blur(3px)}
+  .sprite.bust .foot{display:none}
+  .sprite .fig{position:absolute;inset:0;transform-origin:50% 12%;
+    animation:breathe var(--breath,7s) ease-in-out infinite;transition:transform .45s cubic-bezier(.2,.8,.3,1)}
+  /* 场景光压在人物身上：用立绘自身 alpha 当遮罩的渐变 */
+  .sprite .grade{position:absolute;inset:0;pointer-events:none;
+    -webkit-mask-repeat:no-repeat;-webkit-mask-position:center;
+    -webkit-mask-size:100% 100%;
+    mask-repeat:no-repeat;mask-position:center;mask-size:100% 100%;
+    mix-blend-mode:soft-light;opacity:.72;
+    background:linear-gradient(100deg,rgba(150,196,236,.62),rgba(255,226,178,.22) 52%,rgba(24,44,74,.55))}
+  body[data-light="day"] .sprite .grade{
+    background:linear-gradient(100deg,rgba(255,244,220,.6),rgba(255,250,235,.25) 60%,rgba(90,110,130,.45))}
+
+  /* ---------- 神情：不换图，靠姿态、距离、呼吸节奏和光说话 ----------
+     真·表情差分要解 fgimage.xp3，这里用“她怎么站、离你多远、脸上什么光”来表达情绪。
+     脸的位置在载入时用 alpha 扫出来（--face-cx / --face-y / --blush-y / --blush-dx）。 */
+  .sprite .mood{position:absolute;inset:0;pointer-events:none;opacity:0;
+    transition:opacity .5s ease;mix-blend-mode:soft-light;
+    -webkit-mask-repeat:no-repeat;-webkit-mask-position:center;-webkit-mask-size:100% 100%;
+    mask-repeat:no-repeat;mask-position:center;mask-size:100% 100%}
+  .sprite .blush{position:absolute;inset:0;pointer-events:none;opacity:0;
+    transition:opacity .6s ease;mix-blend-mode:soft-light;
+    -webkit-mask-repeat:no-repeat;-webkit-mask-position:center;-webkit-mask-size:100% 100%;
+    mask-repeat:no-repeat;mask-position:center;mask-size:100% 100%;
+    background:
+      radial-gradient(var(--blush-rx,5%) var(--blush-ry,2.5%) at calc(var(--face-cx,50%) - var(--blush-dx,3%)) var(--blush-y,15%),
+        rgba(255,116,124,.62), rgba(255,116,124,0) 72%),
+      radial-gradient(var(--blush-rx,5%) var(--blush-ry,2.5%) at calc(var(--face-cx,50%) + var(--blush-dx,3%)) var(--blush-y,15%),
+        rgba(255,116,124,.62), rgba(255,116,124,0) 72%)}
+  .sprite[data-mood="smile"] .mood{opacity:.44;
+    background:radial-gradient(58% 42% at var(--face-cx,50%) var(--face-y,14%),
+      rgba(255,214,152,.72), rgba(255,190,110,0) 72%)}
+  .sprite[data-mood="serious"] .mood{opacity:.42;
+    background:radial-gradient(64% 48% at var(--face-cx,50%) var(--face-y,14%),
+      rgba(150,196,236,.62), rgba(92,132,182,0) 74%)}
+  .sprite[data-mood="angry"] .mood{opacity:.5;
+    background:linear-gradient(180deg,rgba(126,154,192,.55),rgba(44,64,100,.34) 58%,rgba(18,28,52,.5))}
+  .sprite[data-mood="shy"] .mood{opacity:.2;
+    background:linear-gradient(180deg,rgba(255,186,168,.62),rgba(255,158,150,.30) 52%,rgba(70,30,40,.42))}
+  .sprite[data-mood="surprised"] .mood{opacity:.24;
+    background:radial-gradient(56% 42% at var(--face-cx,50%) var(--face-y,14%),
+      rgba(232,244,255,.68), rgba(190,218,248,0) 72%)}
+  .sprite[data-mood="shy"] .blush{opacity:.72}
+  /* 有真表情差分时关掉合成腮红（shy 图本身带脸红） */
+  .sprite.has-expr .blush{display:none}
+  /* 没有立绘时这层没有 alpha 遮罩，会把整个方框染色 */
+  .sprite.no-asset .mood,.sprite.no-asset .blush{display:none}
+  .sprite[data-mood="shy"] .fig{--breath:5.0s}
+  .sprite[data-mood="angry"] .fig{--breath:5.2s}
+  .sprite[data-mood="serious"] .fig{--breath:9.4s}
+  .sprite[data-mood="smile"] .fig{--breath:8.2s}
+  .sprite[data-mood="surprised"] .fig{--breath:4.6s}
+  /* 说话时给她一点轮廓光 */
+  body.speaking .sprite{filter:drop-shadow(0 0 22px rgba(230,196,122,.18))}
+  .sprite .sp{position:absolute;right:0;bottom:0;height:100%;width:auto;max-width:none;
+    opacity:0;transition:opacity .45s ease;
+    filter:brightness(.97) saturate(.97) contrast(1.02) blur(.3px)
+           drop-shadow(0 0 24px rgba(18,14,10,.5))
+           drop-shadow(0 18px 30px rgba(0,0,0,.42))}
+  .sprite.expr-fade .sp{transition-duration:.55s}
+  /* 笑意慢慢收回去：换图、脸上的光、姿态都放慢 */
+  .sprite.expr-slow .sp,.sprite.expr-slow .mood{transition-duration:1.6s}
+  .sprite.expr-slow .fig{transition-duration:1.6s}
+  /* 夜景：她得暗下去，否则像自己发光 */
+  body[data-light="night"] .sprite .sp{
+    filter:brightness(.62) saturate(.80) contrast(1.06) hue-rotate(-4deg) blur(.3px)
+           drop-shadow(0 0 30px rgba(6,12,20,.72))
+           drop-shadow(0 18px 30px rgba(0,0,0,.5))
+           drop-shadow(-8px 2px 20px rgba(120,168,222,.20))}
+  /* 室内暖光：吃一点屋子里的黄，边缘压一圈暗，才不像贴纸 */
+  body[data-light="indoor"] .sprite .sp{
+    filter:brightness(.97) saturate(.97) contrast(1.01) sepia(.11) blur(.28px)
+           drop-shadow(0 0 22px rgba(28,18,10,.58))
+           drop-shadow(0 18px 28px rgba(0,0,0,.34))
+           drop-shadow(-8px 2px 18px rgba(255,206,150,.22))}
+  .sprite .sp.on{opacity:1}
+  body[data-light="dusk"] .sprite .sp{
+    filter:brightness(.92) saturate(1.08) sepia(.07) contrast(1.03)
+           drop-shadow(0 16px 28px rgba(0,0,0,.5))}
+  /* 白天要用白天的光：夜里那套压暗在昼景里会显脏 */
+  body[data-light="day"] .sprite .sp{
+    filter:brightness(1.02) saturate(1.02) contrast(1.02)
+           drop-shadow(0 16px 26px rgba(40,50,60,.34))
+           drop-shadow(3px 0 10px rgba(255,246,228,.28))}
+  .sprite .spfallback{position:absolute;right:0;bottom:0;height:100%;width:auto;display:none}
+  .sprite.no-asset .spfallback{display:block}
+  .sprite.no-asset .sp{display:none}
+  @keyframes breathe{0%,100%{translate:0 0}50%{translate:1.5px -3px}}
+  @media (prefers-reduced-motion:reduce){.sprite .fig{animation:none}}
+
+  /* 全局调色：景与人一起过同一层光，这是消除“贴纸感”的关键 */
+  .wash{position:absolute;inset:0;z-index:6;pointer-events:none;mix-blend-mode:soft-light;opacity:.55;
+    background:linear-gradient(178deg,rgba(255,196,128,.38),rgba(176,150,116,.10) 46%,
+      rgba(20,34,56,.46) 100%)}
+  body[data-light="night"] .wash{opacity:.38;
+    background:linear-gradient(178deg,rgba(196,206,236,.26),rgba(120,140,180,.08) 46%,rgba(10,18,34,.52) 100%)}
+  body[data-light="indoor"] .wash{opacity:.32;
+    background:linear-gradient(178deg,rgba(255,214,158,.34),rgba(210,176,130,.08) 44%,rgba(28,20,12,.42) 100%)}
+  body[data-light="day"] .wash{opacity:.42;
+    background:linear-gradient(178deg,rgba(255,248,232,.30),rgba(236,228,206,.08) 46%,rgba(50,64,80,.28))}
+  body[data-light="dusk"] .wash{opacity:.6;
+    background:linear-gradient(178deg,rgba(255,160,86,.40),rgba(190,120,80,.10) 46%,rgba(34,20,32,.5))}
+
+  /* 情绪也压在整幅画上：她冷了，屋子跟着冷；她笑，光跟着暖。
+     只有这一层，才是“远处一眼看得出她心情”的原因。 */
+  .moodglow{position:absolute;inset:0;z-index:7;pointer-events:none;opacity:0;
+    transition:opacity .7s ease;mix-blend-mode:soft-light}
+  body[data-mood="smile"] .moodglow{opacity:.34;
+    background:radial-gradient(120% 80% at 50% 0%,rgba(255,202,144,.62),rgba(255,170,110,.16) 55%,rgba(255,170,110,0) 78%)}
+  body[data-mood="serious"] .moodglow{opacity:.3;
+    background:radial-gradient(120% 80% at 50% 0%,rgba(122,154,194,.58),rgba(50,70,106,.14) 55%,rgba(50,70,106,0) 78%)}
+  body[data-mood="angry"] .moodglow{opacity:.38;
+    background:radial-gradient(120% 82% at 50% 0%,rgba(88,116,160,.66),rgba(26,36,68,.2) 56%,rgba(26,36,68,0) 80%)}
+  body[data-mood="shy"] .moodglow{opacity:.3;
+    background:radial-gradient(120% 80% at 50% 0%,rgba(255,164,150,.56),rgba(255,136,146,.14) 55%,rgba(255,136,146,0) 78%)}
+  body[data-mood="surprised"] .moodglow{opacity:.2;
+    background:radial-gradient(120% 80% at 50% 0%,rgba(214,234,255,.52),rgba(170,204,240,.12) 55%,rgba(170,204,240,0) 78%)}
+
+  .grain{position:absolute;inset:0;z-index:9;pointer-events:none;opacity:.055;
+    mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+    background-size:160px 160px}
+
+  /* ---------- 底部对话框 ---------- */
+  .band{position:absolute;z-index:10;left:0;right:0;bottom:0;height:var(--band-h);transition:opacity .28s;
+    background:linear-gradient(180deg,rgba(6,11,18,.60),rgba(4,8,13,.70) 42%,rgba(2,5,9,.80));
+    -webkit-backdrop-filter:blur(32px) saturate(1.15) brightness(.72);
+    backdrop-filter:blur(32px) saturate(1.15) brightness(.72);
+    border-top:1px solid var(--accent-dim);
+    box-shadow:0 -1px 0 rgba(143,180,224,.35),0 -18px 40px rgba(0,0,0,.55) inset;
+    display:flex;flex-direction:column;justify-content:flex-start;
+    padding:clamp(14px,1.6vh,30px) 0 0}
+  .band::before{content:"";position:absolute;left:0;right:0;top:-5px;height:4px;
+    background:linear-gradient(90deg,transparent,var(--accent-dim),transparent)}
+  .who{position:absolute;top:calc(-1 * clamp(13px,1.5vh,24px));left:var(--pad-x);
+    padding:clamp(2px,.35vh,6px) clamp(10px,.8vw,20px) clamp(2px,.35vh,6px) clamp(9px,.7vw,18px);
+    background:#0a0f16;border:1px solid var(--accent-dim);border-left:none;
+    font-family:var(--serif);font-size:clamp(13px,1.4vh,22px);letter-spacing:.14em;
+    color:#f0e6cf;display:flex;align-items:baseline;gap:8px}
+  .who small{font-family:var(--ui);font-size:9px;letter-spacing:.3em;color:var(--accent-dim);opacity:.9}
+  .line{flex:1 1 auto;max-width:min(1240px,58vw);margin:0 auto 0 var(--pad-x);
+    padding:clamp(8px,1.25vh,24px) 0 .5em;
+    font-family:var(--serif);font-size:clamp(17px,2vh,31px);line-height:1.85;
+    letter-spacing:.04em;text-shadow:0 1px 3px rgba(0,0,0,.72);
+    max-height:calc(var(--band-h) - clamp(78px,9vh,120px));
+    overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .line::-webkit-scrollbar{width:0}
+  .line{scrollbar-width:none}
+  /* 只在真的溢出时才做底部渐隐，免得短台词的最后一行被抹淡 */
+  .line.more{mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent)}
+  .line .caret{color:var(--accent);animation:blink 1s steps(1) infinite}
+  .line.quiet .caret{opacity:0;animation:none}
+  /* 打字结束后的“推进”提示，galgame 的老规矩 */
+  .next{position:absolute;right:calc(var(--pad-x) - 4px);bottom:calc(100% + 8px);width:0;height:0;
+    border-left:5px solid transparent;border-right:5px solid transparent;
+    border-top:6px solid var(--accent);opacity:0;transition:opacity .35s}
+  .band.done .next{opacity:.85;animation:nudge 1.5s ease-in-out infinite}
+  @keyframes nudge{0%,100%{translate:0 0}50%{translate:0 4px}}
+  @keyframes blink{50%{opacity:0}}
+
+  /* ---------- 输入 ---------- */
+  .composer{position:relative;display:flex;align-items:center;gap:10px;
+    margin:auto var(--pad-x) clamp(12px,1.4vh,26px);
+    padding:clamp(8px,1.1vh,17px) clamp(10px,.9vw,22px);
+    background:rgba(10,16,24,.85);border:1px solid var(--accent-dim);
+    box-shadow:inset 0 3px 0 -2px var(--accent-dim),inset 0 -4px 0 -3px rgba(143,180,224,.55)}
+  .composer input{flex:1;background:none;border:none;outline:none;color:#fff;
+    font-family:var(--serif);font-size:clamp(15px,1.7vh,26px);letter-spacing:.05em}
+  .composer input::placeholder{color:rgba(233,228,216,.42)}
+  .composer button{background:none;border:1px solid var(--accent-dim);color:#e8ddc4;
+    font-family:var(--serif);font-size:clamp(13px,1.1vh,20px);letter-spacing:.2em;
+    padding:clamp(4px,.6vh,10px) clamp(12px,1vw,26px);cursor:pointer;transition:.15s}
+  .composer button:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+  .composer button:disabled{opacity:.32;cursor:default}
+  .composer .stop{display:none;font-family:var(--ui);font-size:clamp(11px,.95vh,16px);letter-spacing:.16em}
+  body.busy .composer .stop{display:block}
+  body.busy .composer button[type=submit]{display:none}
+
+  /* ---------- 提示 ---------- */
+  .hint{position:absolute;z-index:6;left:var(--pad-x);top:clamp(18px,2.2vh,40px);
+    font-size:clamp(11px,1.05vh,19px);letter-spacing:.2em;color:rgba(240,230,207,.5);transition:opacity .8s;
+    padding:clamp(4px,.5vh,9px) clamp(9px,.8vw,20px);background:rgba(3,9,14,.5);border:1px solid var(--accent-dim);opacity:0}
+  .hint.on{opacity:1}
+
+  body.menu-open .band{opacity:0;pointer-events:none}
+  /* 开菜单时人物退场，别在板子边上留一条手臂 */
+  body.menu-open .sprite,body.panel-open .sprite{opacity:0}
+  body.menu-open .spot,body.panel-open .spot{opacity:0}
+
+  /* ---------- 菜单：满高侧板 ---------- */
+  .menu{position:absolute;z-index:40;top:0;right:0;bottom:0;width:clamp(320px,22vw,560px);
+    background:linear-gradient(90deg,rgba(5,9,14,.97),rgba(3,7,11,.998));
+    -webkit-backdrop-filter:blur(12px) saturate(.9);
+    backdrop-filter:blur(12px) saturate(.9);
+    border-left:1px solid var(--accent-dim);
+    transform:translateX(102%);transition:transform .34s cubic-bezier(.3,.9,.3,1),opacity .2s;
+    display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 0 0 6px;
+    box-shadow:-24px 0 60px rgba(0,0,0,.6)}
+  .menu.open{transform:none}
+  .menu .mrow{position:relative;padding:clamp(14px,1.6vh,30px) clamp(20px,1.6vw,40px);
+    cursor:pointer;font-family:var(--serif);font-size:clamp(17px,1.7vh,29px);
+    letter-spacing:.14em;color:#b9c2cc;
+    border-left:2px solid transparent;transition:.12s}
+  .menu .mrow small{display:block;font-family:var(--ui);font-size:clamp(10px,.95vh,16px);letter-spacing:.3em;
+    color:var(--accent-dim);margin-top:3px}
+  .menu .mrow:hover,.menu .mrow.focus{color:#fff;border-left-color:var(--accent);
+    background:linear-gradient(90deg,var(--accent-soft),transparent);
+    text-shadow:0 0 12px var(--accent-dim)}
+  .menu .mhead{position:absolute;top:clamp(20px,2.4vh,44px);left:clamp(22px,1.9vw,44px);
+    font-size:clamp(11px,1.05vh,17px);letter-spacing:.34em;color:var(--accent-dim)}
+  .mfoot{position:absolute;bottom:clamp(18px,2.2vh,40px);left:clamp(22px,1.9vw,44px);
+    font-size:clamp(10px,.95vh,15px);letter-spacing:.2em;color:rgba(185,194,204,.4)}
+
+  /* ---------- 设置 / 记录 通用面板 ---------- */
+  .panel,.log{position:absolute;z-index:50;inset:0;background:#060c13;
+    display:none;flex-direction:column;overflow:auto;
+    /* 大屏上把内容收成一栏，否则每行被拉到 3000px 长 */
+    padding:clamp(24px,3.4vh,56px) max(clamp(28px,2.4vw,60px),calc((100vw - 1180px)/2))
+            clamp(18px,2.6vh,44px)}
+  .log{z-index:45;background:rgba(5,10,16,.97)}
+  .panel.open,.log.open{display:flex}
+  body.overlay-open .menu{opacity:0;pointer-events:none}
+  .panel h2,.log h2{margin:0 0 4px;font-family:var(--serif);
+    font-size:clamp(18px,1.9vh,31px);letter-spacing:.22em;font-weight:400}
+  .panel .sub,.log .sub{font-size:clamp(11px,1.05vh,17px);letter-spacing:.28em;
+    color:var(--accent-dim);margin-bottom:clamp(14px,2vh,34px)}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:clamp(12px,1.35vh,26px) 0;border-bottom:1px dashed var(--accent-dim);
+    font-size:clamp(14px,1.3vh,21px);letter-spacing:.08em}
+  .row .k{color:#cfd6de}
+  .row .v{font-size:clamp(11px,1.05vh,17px);color:rgba(207,214,222,.5);letter-spacing:.06em}
+  .seg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .seg button{background:none;border:1px solid var(--accent-dim);color:#a8b2bd;
+    font-size:clamp(11px,1.05vh,17px);letter-spacing:.16em;
+    padding:clamp(4px,.55vh,10px) clamp(9px,.75vw,18px);cursor:pointer;transition:.12s}
+  .seg button:hover{color:#fff;border-color:var(--accent)}
+  .seg button.on{color:#0a1017;background:var(--accent);border-color:var(--accent)}
+  .seg button:disabled{opacity:.3;cursor:default}
+  .panel .note{margin-top:clamp(14px,1.8vh,30px);font-size:clamp(12px,1.15vh,18px);
+    line-height:1.9;color:rgba(210,218,226,.62);letter-spacing:.03em}
+  .panel .back,.log .back{margin-top:auto;padding-top:20px;flex:0 0 auto}
+  /* 面板是 flex 列，内容超高时子项会被压扁，「返回」直接被挤没——所以不许缩 */
+  .panel .row,.panel .note,.panel h2,.panel .sub{flex:0 0 auto}
+  /* 矮屏收一收行距，11 行也要塞得下 */
+  @media (max-height:820px){
+    .panel .row{padding:clamp(6px,.9vh,14px) 0}
+    .panel .sub{margin-bottom:clamp(8px,1.1vh,16px)}
+    .panel .note{margin-top:10px;line-height:1.65}
+  }
+  .panel .back button,.log .back button{background:none;border:1px solid var(--accent-dim);color:#a8b2bd;
+    font-family:var(--serif);font-size:clamp(13px,1.2vh,19px);letter-spacing:.2em;
+    padding:clamp(7px,.9vh,15px) clamp(16px,1.3vw,28px);cursor:pointer}
+  code{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--accent);
+    background:var(--accent-soft);padding:1px 5px}
+
+  #memory{color:var(--accent);font-size:14px;line-height:1.7;border-block:1px solid var(--accent-dim);padding:10px 0}
+  #memory summary,#memory button{cursor:pointer}
+  #memory p,.privacy,#memInfo{font:13px/1.6 var(--ui);color:#b2bec9;margin:8px 0}
+  #memText{display:block;width:100%;box-sizing:border-box;height:clamp(74px,16vh,160px);padding:10px;background:#101923;color:var(--paper);font:15px/1.6 var(--ui);border:1px solid var(--accent-dim);resize:vertical}
+  #memory button{font:inherit;color:inherit;background:none;padding:5px 10px;margin:10px 10px 0 0;border:1px solid var(--accent-dim)}
+  #memory #memClear{color:#e6afa2}
+  .log .body{min-height:100px;flex:1;overflow:auto;padding-right:6px}
+  .log .pair{padding:11px 0;border-bottom:1px dashed rgba(255,255,255,.07)}
+  .log .pair .u{font-size:clamp(13px,1.2vh,19px);color:#cfd6de;letter-spacing:.03em}
+  .log .pair .u::before{content:"你　";color:var(--accent-dim);font-family:var(--serif)}
+  .log .pair .s{margin-top:7px;font-family:var(--serif);font-size:clamp(13.5px,1.25vh,20px);line-height:1.85;
+    color:rgba(240,230,207,.9);white-space:pre-wrap}
+  .log .pair .s::before{content:"Saber　";color:var(--accent-dim)}
+  .log .empty{color:rgba(200,210,220,.4);font-size:12px;letter-spacing:.1em;padding:20px 0}
+</style>
+<link rel="stylesheet" href="connection.css" />
+</head>
+<body data-scene="night" data-light="night" data-theme="gold">
+
+<main id="stage">
+  <div class="bglayer" id="bgA"></div>
+  <div class="bglayer" id="bgB"></div>
+  <div class="bggrade"></div>
+
+  <div class="scenery" id="night">
+    <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#03070d"/><stop offset=".45" stop-color="#08203a"/>
+          <stop offset=".78" stop-color="#12415c"/><stop offset="1" stop-color="#061420"/>
+        </linearGradient>
+        <radialGradient id="moon">
+          <stop offset="0" stop-color="#eafaff" stop-opacity=".5"/>
+          <stop offset=".16" stop-color="#a9e8f6" stop-opacity=".26"/>
+          <stop offset=".45" stop-color="#7fd8ea" stop-opacity=".10"/>
+          <stop offset="1" stop-color="#58fffd" stop-opacity="0"/></radialGradient>
+        <radialGradient id="lamp">
+          <stop offset="0" stop-color="#ffdf9d" stop-opacity=".38"/>
+          <stop offset=".35" stop-color="#ffd07a" stop-opacity=".14"/>
+          <stop offset="1" stop-color="#ffc766" stop-opacity="0"/></radialGradient>
+        <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0d2231"/><stop offset="1" stop-color="#04090f"/>
+        </linearGradient>
+      </defs>
+      <rect width="1600" height="900" fill="url(#sky)"/>
+      <circle cx="1180" cy="180" r="230" fill="url(#moon)"/>
+      <circle cx="1180" cy="180" r="58" fill="#f2fdff" opacity=".92"/>
+      <g fill="#fff" opacity=".5">
+        <circle cx="300" cy="120" r="1.6"/><circle cx="520" cy="80" r="1.2"/>
+        <circle cx="760" cy="160" r="1.4"/><circle cx="980" cy="70" r="1"/>
+        <circle cx="240" cy="240" r="1.3"/><circle cx="1420" cy="110" r="1.5"/>
+        <circle cx="660" cy="240" r="1"/><circle cx="880" cy="210" r="1.1"/>
+      </g>
+      <path d="M0 520 L260 380 L420 470 L620 340 L820 470 L1020 400 L1240 500 L1600 420 L1600 620 L0 620Z"
+            fill="#0a1b2a" opacity=".85"/>
+      <g fill="#050f19">
+        <rect x="60" y="560" width="150" height="190"/><rect x="230" y="520" width="110" height="230"/>
+        <rect x="360" y="590" width="130" height="160"/><rect x="520" y="540" width="90" height="210"/>
+        <rect x="640" y="600" width="190" height="150"/><rect x="860" y="555" width="120" height="195"/>
+        <rect x="1000" y="610" width="170" height="140"/><rect x="1200" y="570" width="100" height="180"/>
+        <rect x="1320" y="600" width="240" height="150"/>
+        <path d="M60 560 l75 -46 l75 46Z"/><path d="M230 520 l55 -40 l55 40Z"/>
+        <path d="M860 555 l60 -40 l60 40Z"/><path d="M1200 570 l50 -36 l50 36Z"/>
+      </g>
+      <g fill="#f5d9a0" opacity=".8">
+        <rect x="96" y="600" width="26" height="34"/><rect x="186" y="660" width="26" height="34"/>
+        <rect x="266" y="570" width="24" height="30"/><rect x="392" y="640" width="26" height="32"/>
+        <rect x="548" y="600" width="24" height="30"/><rect x="700" y="650" width="26" height="32"/>
+        <rect x="900" y="620" width="24" height="30"/><rect x="1052" y="660" width="26" height="32"/>
+        <rect x="1230" y="620" width="24" height="30"/><rect x="1400" y="650" width="26" height="32"/>
+      </g>
+      <path d="M0 900 L520 720 L1080 720 L1600 900Z" fill="url(#road)"/>
+      <path d="M800 720 L800 900" stroke="#1c3c50" stroke-width="3" stroke-dasharray="26 34" opacity=".7"/>
+      <g stroke="#0b1b27" stroke-width="6">
+        <path d="M470 720 L490 400"/><path d="M1130 720 L1110 400"/>
+      </g>
+      <g fill="#ffe6ab" opacity=".9">
+        <circle cx="492" cy="398" r="11"/><circle cx="1108" cy="398" r="11"/>
+      </g>
+      <circle cx="492" cy="398" r="120" fill="url(#lamp)"/>
+      <circle cx="1108" cy="398" r="120" fill="url(#lamp)"/>
+      <g fill="#7fd8d4" opacity=".35">
+        <ellipse cx="1220" cy="300" rx="5" ry="2.4" transform="rotate(28 1220 300)"/>
+        <ellipse cx="1300" cy="420" rx="5" ry="2.4" transform="rotate(-16 1300 420)"/>
+        <ellipse cx="1150" cy="480" rx="5" ry="2.4" transform="rotate(48 1150 480)"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="scenery" id="day">
+    <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#c9dbe2"/><stop offset=".5" stop-color="#e8eff0"/>
+          <stop offset="1" stop-color="#dfe7e2"/>
+        </linearGradient>
+      </defs>
+      <rect width="1600" height="900" fill="url(#sky2)"/>
+      <g fill="#fff" opacity=".55">
+        <ellipse cx="360" cy="180" rx="180" ry="52"/><ellipse cx="460" cy="150" rx="120" ry="40"/>
+        <ellipse cx="1120" cy="240" rx="200" ry="56"/>
+      </g>
+      <path d="M0 520 L260 380 L420 470 L620 340 L820 470 L1020 400 L1240 500 L1600 420 L1600 620 L0 620Z"
+            fill="#b9cbc6"/>
+      <g fill="#8fa6a2">
+        <rect x="60" y="560" width="150" height="190"/><rect x="230" y="520" width="110" height="230"/>
+        <rect x="360" y="590" width="130" height="160"/><rect x="520" y="540" width="90" height="210"/>
+        <rect x="640" y="600" width="190" height="150"/><rect x="860" y="555" width="120" height="195"/>
+        <rect x="1000" y="610" width="170" height="140"/><rect x="1200" y="570" width="100" height="180"/>
+        <rect x="1320" y="600" width="240" height="150"/>
+        <path d="M60 560 l75 -46 l75 46Z"/><path d="M230 520 l55 -40 l55 40Z"/>
+        <path d="M860 555 l60 -40 l60 40Z"/><path d="M1200 570 l50 -36 l50 36Z"/>
+      </g>
+      <g fill="#3f5b58">
+        <ellipse cx="130" cy="600" rx="70" ry="46"/><ellipse cx="1260" cy="600" rx="86" ry="54"/>
+        <rect x="120" y="600" width="12" height="70"/><rect x="1252" y="600" width="12" height="70"/>
+      </g>
+      <path d="M0 900 L520 720 L1080 720 L1600 900Z" fill="#d7dcd4"/>
+      <path d="M800 720 L800 900" stroke="#c3cabf" stroke-width="3" stroke-dasharray="26 34"/>
+    </svg>
+  </div>
+
+  <div class="vignette"></div>
+  <div class="spot"></div>
+  <div class="haze"></div>
+
+  <!-- 立绘：有 assets 就用图，没有就退回内置剪影 -->
+  <div class="sprite no-asset" id="sprite" aria-hidden="true">
+   <div class="fig" id="fig">
+    <div class="foot" aria-hidden="true"></div>
+    <img class="sp" id="spA" alt="" />
+    <img class="sp" id="spB" alt="" />
+    <div class="grade" id="spGrade" aria-hidden="true"></div>
+    <div class="mood" id="spMood" aria-hidden="true"></div>
+    <div class="blush" id="spBlush" aria-hidden="true"></div>
+    <svg class="spfallback" viewBox="0 0 320 800">
+      <defs>
+        <linearGradient id="body" x1=".2" y1="0" x2=".8" y2="1">
+          <stop offset="0" stop-color="#10202c"/><stop offset=".55" stop-color="#08131c"/>
+          <stop offset="1" stop-color="#040a10"/>
+        </linearGradient>
+      </defs>
+      <g fill="url(#body)" stroke="rgba(230,196,122,.34)" stroke-width="1.1" stroke-linejoin="round">
+        <!-- 外轮廓：长发披到腰 -->
+        <path d="M160 58 C122 58 110 88 114 128 C118 182 110 252 100 336
+                 L220 336 C210 252 202 182 206 128 C210 88 198 58 160 58 Z"/>
+        <!-- 头 -->
+        <ellipse cx="160" cy="106" rx="33" ry="37" fill="#152734"/>
+        <!-- 颈 -->
+        <path d="M150 138 L170 138 L170 158 L150 158 Z"/>
+        <!-- 肩与上身 -->
+        <path d="M160 148 L116 166 C106 208 106 258 110 314 L210 314
+                 C214 258 214 208 204 166 Z"/>
+        <!-- 外套下摆 -->
+        <path d="M110 310 L210 310 L230 524 L90 524 Z"/>
+        <!-- 手臂 -->
+        <path d="M122 168 L140 174 L134 326 L116 320 Z"/>
+        <path d="M198 168 L180 174 L186 326 L204 320 Z"/>
+        <!-- 腿 -->
+        <path d="M126 520 L154 520 L152 748 L130 748 Z"/>
+        <path d="M166 520 L194 520 L190 748 L168 748 Z"/>
+        <!-- 鞋 -->
+        <path d="M124 742 L156 742 L158 768 L118 768 Z"/>
+        <path d="M164 742 L196 742 L202 768 L162 768 Z"/>
+      </g>
+      <!-- 受光面：让剪影有点体积，不只是一圈线 -->
+      <g fill="rgba(230,196,122,.10)">
+        <path d="M160 148 L204 166 C214 208 214 258 210 314 L160 314 Z" opacity=".55"/>
+        <path d="M160 310 L210 310 L230 524 L160 524 Z" opacity=".45"/>
+        <path d="M166 520 L194 520 L190 748 L168 748 Z" opacity=".4"/>
+        <path d="M208 132 C210 184 204 254 220 336 L206 336 C200 254 204 184 202 132 Z" opacity=".3"/>
+      </g>
+      <path d="M148 152 L160 178 L172 152" fill="none" stroke="rgba(230,196,122,.55)" stroke-width="1.3"/>
+      <ellipse cx="160" cy="768" rx="62" ry="9" fill="#020609" opacity=".55"/>
+    </svg>
+   </div>
+  </div>
+
+  <div class="wash" aria-hidden="true"></div>
+  <div class="moodglow" aria-hidden="true"></div>
+
+  <div class="fg" aria-hidden="true"><i class="f1"></i><i class="f2"></i></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="hint" id="hint">点一下画面空白处 · 唤出菜单</div>
+
+  <div class="conn-guide" id="connGuide" hidden></div>
+  <div class="perm-dock" id="permDock" hidden aria-live="assertive"></div>
+
+  <section class="band" aria-live="polite">
+    <div class="who">Saber<small>セイバー</small></div>
+    <button type="button" class="model-tag" id="modelTag" title="连接设置">检测连接…</button>
+    <div class="tool-bar" id="toolBar" hidden aria-live="polite"></div>
+    <div class="line quiet" id="line"><span id="txt"></span><span class="caret" id="caret">▌</span></div>
+    <i class="next" aria-hidden="true"></i>
+    <form class="composer" id="form">
+      <input id="msg" autocomplete="off" placeholder="对她说点什么…" aria-label="输入消息" />
+      <button type="submit" id="send">送 出</button>
+      <button type="button" class="stop" id="stop">停 止</button>
+    </form>
+  </section>
+
+  <aside class="menu" id="menu" aria-label="菜单">
+    <div class="mhead">M E N U</div>
+    <div class="mrow" data-act="conn">连接设置<small>L I N K</small></div>
+    <div class="mrow" data-act="settings">皮肤设置<small>S K I N</small></div>
+    <div class="mrow" data-act="new">新建对话<small>N E W</small></div>
+    <div class="mrow" data-act="history">记录与记忆<small>L O G</small></div>
+    <div class="mrow" data-act="back">返回对话<small>B A C K</small></div>
+    <div class="mfoot">空白处点击收回 · ESC 返回上一层</div>
+  </aside>
+
+  <section class="panel" id="panel" aria-label="皮肤设置">
+    <h2>环 境 设 置</h2>
+    <div class="sub">E N V I R O N M E N T</div>
+    <div class="row"><span class="k">场景</span>
+      <div class="seg" data-seg="scene">
+        <button data-v="night" class="on">夜街</button><button data-v="day">白昼</button><button data-v="dusk">黄昏</button><button data-v="slope">坂道</button><button data-v="room">和室</button><button data-v="engawa">檐廊</button><button data-v="field">草原</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">色调</span>
+      <div class="seg" data-seg="theme">
+        <button data-v="gold" class="on">金</button><button data-v="mahoyo">青</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">立绘</span>
+      <div class="seg" data-seg="art">
+        <button data-v="normal" class="on">白衬衫</button><button data-v="sweater">毛衣</button>
+        <button data-v="armor">铠甲</button><button data-v="sword">持剑</button>
+        <button data-v="alter">黑铠</button><button data-v="alterSword">黑铠·剑</button>
+        <button data-v="alt">长裤</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">构图</span>
+      <div class="seg" data-seg="frame">
+        <button data-v="full">全身</button><button data-v="bust" class="on">半身</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">神情</span>
+      <div class="seg" data-seg="expr">
+        <button data-v="normal" class="on">平常</button><button data-v="smile">浅笑</button>
+        <button data-v="serious">认真</button><button data-v="angry">不悦</button>
+        <button data-v="shy">窘迫</button><button data-v="surprised">吃惊</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">文字速度</span>
+      <div class="seg" data-seg="speed">
+        <button data-v="slow">慢</button><button data-v="normal" class="on">中</button><button data-v="fast">快</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">提示音</span>
+      <div class="seg" data-seg="sfx"><button data-v="on" class="on">开</button><button data-v="off">关</button></div>
+    </div>
+    <div class="row"><span class="k">环境音</span>
+      <div class="seg" data-seg="amb"><button data-v="on" class="on">开</button><button data-v="off">关</button></div>
+    </div>
+    <div class="row"><span class="k">音量</span>
+      <div class="seg" data-seg="ambvol">
+        <button data-v="low">低</button><button data-v="mid" class="on">中</button><button data-v="high">高</button>
+      </div>
+    </div>
+    <div class="row"><span class="k">素材</span>
+      <div class="seg" data-seg="assets"><button data-v="auto" class="on">自动</button><button data-v="svg">内置</button></div>
+    </div>
+    <div class="row"><span class="k">后端</span><span class="v" id="be">检测中…</span></div>
+    <p class="note">
+      默认使用内置剪影。自备图片的放置方法见 <code>ASSET-RECOVERY.md</code>。<br />
+      对话走 <code>server.py</code>（API 中转 / Antigravity / Claude 命令行，流式）。改 <code>personas/saber/soul/injection.md</code> 可换人格。
+    </p>
+    <div class="back"><button id="panelBack">返 回</button></div>
+  </section>
+
+  <section class="log" id="logPanel" aria-label="对话记录">
+    <h2>对 话 记 录</h2>
+    <div class="sub">L O G · 本浏览器保存最近 200 轮</div>
+    <details id="memory">
+      <summary>本地记忆　<span id="memInfo"></span></summary>
+      <p>自动摘记明确的称呼、喜好和「请记住…」。可逐行修改或删除。新对话沿用记忆。</p>
+      <textarea id="memText" maxlength="1600" aria-label="本地记忆" placeholder="例如　称呼：小雨&#10;我喜欢不加糖的红茶"></textarea>
+      <div><button id="memSave">保存记忆</button><button id="memClear">清除全部记忆与记录</button></div>
+    </details>
+    <div class="privacy">记录以明文保存在此浏览器。聊天时会将记忆和近期对话发给所选模型，请勿填写敏感信息。</div>
+    <div class="body" id="logBody"></div>
+    <div class="back"><button id="logBack">返 回</button></div>
+  </section>
+
+  <section class="panel conn-panel" id="connPanel" aria-label="连接设置"></section>
+</main>
+
+
+<script>
+(function () {
+  'use strict';
+
+  var stage = document.getElementById('stage');
+  var menu = document.getElementById('menu');
+  var panel = document.getElementById('panel');
+  var connPanel = document.getElementById('connPanel');
+  var logPanel = document.getElementById('logPanel');
+  var logBody = document.getElementById('logBody');
+  var lineEl = document.getElementById('line');
+  var txtEl = document.getElementById('txt');
+  var form = document.getElementById('form');
+  var input = document.getElementById('msg');
+  var sendBtn = document.getElementById('send');
+  var stopBtn = document.getElementById('stop');
+  var hint = document.getElementById('hint');
+  var sprite = document.getElementById('sprite');
+  var fig = document.getElementById('fig');
+  var spGrade = document.getElementById('spGrade');
+  var spMood = document.getElementById('spMood');
+  var spBlush = document.getElementById('spBlush');
+  var spA = document.getElementById('spA');
+  var spB = document.getElementById('spB');
+  var bgA = document.getElementById('bgA');
+  var bgB = document.getElementById('bgB');
+  var beEl = document.getElementById('be');
+
+  var state = {
+    scene: 'night', theme: 'gold', sfx: false, speed: 'normal', frame: 'bust',
+    open: false, panelOpen: false, logOpen: false, connOpen: false,
+    busy: false, streaming: false, useAssets: true,
+    art: 'normal', mood: 'normal', amb: false, ambvol: 'mid'
+  };
+  var SPEED = { slow: 42, normal: 19, fast: 7 };
+
+  var assets = null;          // manifest
+  // 仅保存已完成的对话。跨对话只带入用户明确透露或手动保留的事实。
+  var bookKey = 'mahoyo.saber.v1', prefsKey = 'mahoyo.display.v1';
+  var memoryText = document.getElementById('memText');
+  var memoryInfo = document.getElementById('memInfo');
+  var prefNames = ['scene','frame','theme','art','speed','ambvol','amb','sfx','assets'];
+  function readLocal(key) {
+    try { return JSON.parse(localStorage.getItem(key)) || {}; } catch (_) { return {}; }
+  }
+  function writeLocal(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (_) {
+      memoryInfo.textContent = '本地存储不可用或已满，最新修改未保存。';
+      hint.textContent = memoryInfo.textContent;
+      hint.classList.add('on');
+      return false;
+    }
+  }
+  var book = readLocal(bookKey);
+  var hist = Array.isArray(book.history) ? book.history.filter(function (m) {
+    return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
+  }).slice(-400) : [];
+  var notes = typeof book.notes === 'string' ? book.notes.slice(0,1600) : '';
+  var turns = Number.isSafeInteger(book.turns) ? book.turns : 0;
+  var stale = false;
+  window.addEventListener('storage', function (e) {
+    if (e.key === bookKey || e.key === null) {
+      stale = true;
+      if (abortCtrl) abortCtrl.abort();
+      input.disabled = true;
+      input.placeholder = '其他页面已更新记忆，请刷新';
+      memoryInfo.textContent = input.placeholder;
+    }
+  });
+  function saveBook() {
+    if (stale) return;
+    hist = hist.slice(-400);
+    writeLocal(bookKey, {history:hist, notes:notes, turns:turns, mood:state.mood});
+  }
+  function remember(text) {
+    var lines = notes ? notes.split('\n') : [];
+    text.split(/[。！\n]/).forEach(function (line) {
+      line = line.trim();
+      if (!line || line.length > 120 || /[?？]|密码|口令|密钥|验证码|token|api.?key/i.test(line)) return;
+      var intro = line.match(/^(?:我叫|请叫我|以后叫我)([^，,]{1,16})[，,](.+)$/);
+      if (intro) {
+        lines = lines.filter(function(s){return !s.startsWith('称呼：');});
+        lines.unshift('称呼：' + intro[1].trim());
+        line = intro[2].trim();
+      }
+      var name = line.match(/^(?:我叫|请叫我|以后叫我|叫我)([\p{L}· -]{1,20})(?:吧)?$/u);
+      var fact = line.match(/^(?:请)?记住[，,:： ]*(.+)$/);
+      if (name) {
+        lines = lines.filter(function (s) { return !s.startsWith('称呼：'); });
+        line = '称呼：' + name[1].replace(/吧$/, '').trim();
+      } else if (fact) line = fact[1];
+      else if (!/^我(?:最喜欢|喜欢|不喜欢|讨厌|偏爱|对.{1,16}过敏)/.test(line) || /[，,；;]/.test(line)) return;
+      if (!lines.includes(line) && lines.join('\n').length + line.length < 1600) lines.push(line);
+    });
+    notes = lines.join('\n').slice(0,1600);
+    memoryText.value = notes;
+  }
+  function refreshMemory() {
+    memoryText.value = notes;
+    memoryInfo.textContent = turns ? '已相识 · 只在话题相关时提起过往' : '初次见面';
+  }
+  function renewPage() {
+    pageId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  }
+  document.getElementById('memSave').onclick = function () {
+    if (stale || state.busy) return alert('请在回复结束且页面为最新时修改。');
+    notes = memoryText.value.trim();
+    renewPage();
+    refreshMemory();
+    saveBook();
+    if (readLocal(bookKey).notes === notes) memoryInfo.textContent = '已保存。当前对话里的原话仍会作为上下文。';
+  };
+  document.getElementById('memClear').onclick = function () {
+    if (stale || state.busy || !confirm('清除本浏览器的对话、称呼和全部记忆，回到初次见面？此操作无法撤销。')) return;
+    turns = 0; notes = ''; hist = [];
+    renewPage();
+    window.MahoyoApp.clearContext(true);
+    refreshMemory();
+    try { localStorage.removeItem(bookKey); } catch (_) { memoryInfo.textContent = '无法移除本地数据'; }
+    fetch(BASE + '/reset', {method:'POST',headers:{'X-Mahoyo':'1','Content-Type':'application/json'},body:'{}'}).catch(function(){});
+  };
+  function preference(k) {
+    return k === 'assets' ? (state.useAssets ? 'auto':'svg') :
+      typeof state[k] === 'boolean' ? (state[k] ? 'on':'off') : state[k];
+  }
+  function savePrefs() {
+    var prefs = {};
+    prefNames.forEach(function(k){prefs[k] = preference(k);});
+    writeLocal(prefsKey, prefs);
+  }
+  function restorePrefs() {
+    var prefs = readLocal(prefsKey);
+    prefNames.forEach(function(k){
+      var seg = panel.querySelector('[data-seg="'+k+'"]');
+      if (!seg) return;
+      var buttons = Array.from(seg.querySelectorAll('button'));
+      if (buttons.some(function(b){return b.dataset.v === prefs[k];})) {
+        if (k === 'assets') state.useAssets = prefs[k] === 'auto';
+        else state[k] = typeof state[k] === 'boolean' ? prefs[k] === 'on' : prefs[k];
+      }
+      buttons.forEach(function(b){b.classList.toggle('on', b.dataset.v === preference(k));});
+    });
+    document.body.dataset.theme = state.theme;
+    sprite.classList.toggle('bust', state.frame === 'bust');
+    if (hist.length && Object.prototype.hasOwnProperty.call(MOOD,book.mood)) state.mood = book.mood;
+    refreshMemory();
+  }
+  var curExpr = '';
+  var spIdx = 0;
+  var bgIdx = 0;
+  var abortCtrl = null;
+
+  /* ================= 素材 ================= */
+  function assetUrl(rel) {
+    if (!rel) return '';
+    return rel.indexOf('http') === 0 || rel.indexOf('/') === 0 ? rel : 'assets/' + rel;
+  }
+
+  function loadManifest() {
+    return fetch('assets/manifest.json', { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+
+  function applyAssets() {
+    if (!state.useAssets || !assets) {
+      sprite.classList.add('no-asset');
+      sprite.classList.remove('has-expr');
+      layoutSprite();
+      writeFigTransform();
+      return;
+    }
+    var sp = assets.sprites || {};
+    var any = Object.keys(sp).some(function (k) { return sp[k]; });
+    sprite.classList.toggle('no-asset', !any);
+
+    // 横向锚点先铺默认，再让 applyFit 按立绘覆盖
+    var conf = assets.sprite || {};
+    if (conf.cx) document.documentElement.style.setProperty('--sprite-cx', conf.cx);
+
+    if (any) setArt(sp[state.art] || (assets.artSet && assets.artSet[state.art]) ? state.art : (sp.normal ? 'normal' : Object.keys(sp)[0]), true);
+
+    setMood(state.mood, true);
+    applyScene(state.scene);
+    updateExprButtons();
+  }
+
+  function currentExprFrame() {
+    if (!state.useAssets || !assets || !assets.artSet || !assets.exprSets) return null;
+    var setKey = assets.artSet[state.art];
+    var setObj = setKey && assets.exprSets[setKey];
+    if (!setObj) return null;
+    return setObj[state.frame] || setObj.bust || setObj.full || null;
+  }
+
+  function hasRealExpr() {
+    var fr = currentExprFrame();
+    return !!(fr && (fr[state.mood] || fr.normal));
+  }
+
+  function resolveSprite(artName, moodName, frameName) {
+    if (!assets) return null;
+    var setKey = assets.artSet && assets.artSet[artName];
+    var setObj = setKey && assets.exprSets && assets.exprSets[setKey];
+    if (setObj) {
+      var fr = setObj[frameName] || setObj.bust || setObj.full;
+      var rel = fr && (fr[moodName] || fr.normal);
+      if (rel) {
+        return {
+          rel: rel,
+          hasExpr: true,
+          eye: (typeof fr.eye === 'number') ? fr.eye : EYE_FRAC,
+          isExprBust: frameName === 'bust' && fr === setObj.bust
+        };
+      }
+    }
+    var sp = assets.sprites || {};
+    var fallback = sp[artName] || sp.normal;
+    if (!fallback) return null;
+    return { rel: fallback, hasExpr: false, eye: EYE_FRAC, isExprBust: false };
+  }
+
+  var spSeq = 0;
+  function swapSprite(url, fast) {
+    if (!url || url === curExpr) return;
+    curExpr = url;
+    var seq = ++spSeq;
+    var next = spIdx === 0 ? spB : spA;
+    var prev = spIdx === 0 ? spA : spB;
+    var finishSwap = function () {
+      if (seq !== spSeq) return;
+      next.onload = null;
+      sprite.classList.toggle('expr-fade', !!fast);
+      next.classList.add('on');
+      prev.classList.remove('on');
+      spIdx = 1 - spIdx;
+      layoutSprite();
+      syncFig(next, url);
+    };
+    next.onload = finishSwap;
+    next.src = url;
+    // 已缓存时 onload 可能不同步
+    if (next.complete && next.naturalWidth) finishSwap();
+  }
+
+  /* 立绘（换人/换装）：只换图，不动神情 */
+  function setArt(name, force) {
+    if (!assets) return;
+    var sp = assets.sprites || {};
+    var hasKey = !!(sp[name] || (assets.artSet && assets.artSet[name]));
+    if (!hasKey) name = 'normal';
+    state.art = name;
+    var segA = panel.querySelector('[data-seg="art"]');
+    if (segA) [].forEach.call(segA.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b.dataset.v === name);
+    });
+    var res = resolveSprite(name, state.mood, state.frame);
+    if (!res) return;
+    sprite.classList.toggle('has-expr', res.hasExpr);
+    var url = assetUrl(res.rel);
+    applyFit(name);
+    writeFigTransform();
+    if (!force && url === curExpr) return;
+    swapSprite(url, false);
+  }
+
+  /* 神情：换姿态 + 呼吸节奏 + 脸上那层光（真差分有就用真图，没有就靠姿态） */
+  var MOOD = {
+    normal:    { tilt: 0,    pitch: 0,    yaw: 0,    dz: 0,   lift: 0,  sc: 1,     breath: '7.0s' },
+    smile:     { tilt: -3.6, pitch: -2.2, yaw: 0,    dz: 8,   lift: -6, sc: 1.008, breath: '8.2s' },
+    serious:   { tilt: .8,   pitch: 3.2,  yaw: 0,    dz: -10, lift: 4,  sc: 1.004, breath: '9.4s' },
+    angry:     { tilt: 4.8,  pitch: 2.0,  yaw: -7.0, dz: -30, lift: 8,  sc: .987,  breath: '5.2s' },
+    shy:       { tilt: 5.6,  pitch: 3.6,  yaw: 4.0,  dz: 4,   lift: 12, sc: 1.008, breath: '5.0s' },
+    surprised: { tilt: 0,    pitch: -1.5, yaw: 0,    dz: 6,   lift: -4, sc: 1.006, breath: '4.6s' }
+  };
+  function setMood(name, force) {
+    if (!MOOD[name]) name = 'normal';
+    if (!force && name === state.mood) return;
+    state.mood = name;
+    sprite.dataset.mood = name;
+    document.body.dataset.mood = name;
+    if (fig) fig.style.setProperty('--breath', MOOD[name].breath);
+    var panelSeg = panel.querySelector('[data-seg="expr"]');
+    if (panelSeg) {
+      [].forEach.call(panelSeg.querySelectorAll('button'), function (b) {
+        b.classList.toggle('on', b.dataset.v === name);
+      });
+    }
+    if (state.useAssets && assets) {
+      var res = resolveSprite(state.art, state.mood, state.frame);
+      sprite.classList.toggle('has-expr', !!(res && res.hasExpr));
+      if (res && res.hasExpr) {
+        layoutSprite();
+        swapSprite(assetUrl(res.rel), true);
+      }
+    }
+    writeFigTransform();
+  }
+
+  /* [[expr:smile]] 这种标记：有真差分就换图，没有就换神情 */
+  function setExpr(name) {
+    if (!assets) return;
+    var sp = assets.sprites || {};
+    name = String(name || '').toLowerCase();
+    if (!currentExprFrame() && name !== 'normal' && sp[name]) return setArt(name, true);
+    setMood(name, true);
+  }
+
+  /* 每张立绘的构图参数可以不一样：被对话框切掉下半身的图要放大、下沉 */
+  function applyFit(name) {
+    var conf = (assets && assets.fit && assets.fit[name]) || (assets && assets.sprite) || {};
+    if (conf.cx) document.documentElement.style.setProperty('--sprite-cx', conf.cx);
+    layoutSprite();
+  }
+
+  /* 让光色层跟立绘严丝合缝：用同一张图做 alpha 遮罩，并把容器宽度对齐 */
+  function syncFig(img, url) {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    var boxH = sprite.getBoundingClientRect().height;
+    if (boxH > 0) sprite.style.width = (boxH * img.naturalWidth / img.naturalHeight) + 'px';
+    var m = 'url("' + url + '")';
+    [spGrade, spMood, spBlush].forEach(function (el) {
+      if (!el) return;
+      el.style.webkitMaskImage = m;
+      el.style.maskImage = m;
+    });
+    placeFace(img, url);
+  }
+
+  /* 用 alpha 扫出脸在哪：顶部一块里最宽的那一行 ≈ 脸颊。
+     有了这个，腮红和神情光才能落在她脸上，而不是飘在空气里。 */
+  var faceCache = {};
+  function placeFace(img, url) {
+    var f = faceCache[url];
+    if (f === undefined) {
+      f = null;
+      try {
+        var W = img.naturalWidth, H = img.naturalHeight;
+        var band = Math.max(6, Math.round(H * 0.14));
+        var cv = document.createElement('canvas');
+        cv.width = W; cv.height = band;
+        var g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, W, band, 0, 0, W, band);
+        var d = g.getImageData(0, 0, W, band).data;
+        var best = null;
+        for (var y = 0; y < band; y++) {
+          var lo = -1, hi = -1, n = 0;
+          for (var x = 0; x < W; x++) {
+            if (d[(y * W + x) * 4 + 3] > 140) { if (lo < 0) lo = x; hi = x; n++; }
+          }
+          if (lo < 0 || n < W * 0.004) continue;
+          var wpx = hi - lo + 1;
+          if (!best || wpx > best.wpx) best = { wpx: wpx, cx: (lo + hi) / 2, y: y };
+        }
+        if (best) {
+          f = {
+            cx: best.cx / W * 100,
+            cy: (best.y + 1) / H * 100,
+            /* 腮红落在脸颊：左右各偏 0.26 脸宽、往下 0.28 脸宽，
+               椭圆半径 0.22 脸宽 × 0.14 脸宽（横向按 W 折算，纵向按 H 折算，不然会拉成一片） */
+            bx: best.wpx * 0.26 / W * 100,
+            by: (best.y + best.wpx * 0.28) / H * 100,
+            rx: best.wpx * 0.22 / W * 100,
+            ry: best.wpx * 0.14 / H * 100
+          };
+        }
+      } catch (e) { f = null; }
+      faceCache[url] = f;
+    }
+    var root = document.documentElement.style;
+    if (f) {
+      root.setProperty('--face-cx', f.cx.toFixed(2) + '%');
+      root.setProperty('--face-y', f.cy.toFixed(2) + '%');
+      root.setProperty('--blush-dx', f.bx.toFixed(2) + '%');
+      root.setProperty('--blush-y', f.by.toFixed(2) + '%');
+      root.setProperty('--blush-rx', f.rx.toFixed(2) + '%');
+      root.setProperty('--blush-ry', f.ry.toFixed(2) + '%');
+    } else {
+      root.setProperty('--face-cx', '50%');
+      root.setProperty('--face-y', '14%');
+      root.setProperty('--blush-dx', '3%');
+      root.setProperty('--blush-y', '16%');
+      root.setProperty('--blush-rx', '4%');
+      root.setProperty('--blush-ry', '2%');
+    }
+  }
+
+  /* 眼睛在人物高度上的位置，实测各张图 10.3~11.0%（Alter 8.7%），取 10% */
+  var EYE_FRAC = 0.10;
+  /* 构图：按真实 galgame 的摆法
+     full = 站姿，人物占屏 86%，头顶留 2vh，脚落到对话框后面被裁掉（露出到膝/小腿）
+     bust = 特写，按眼线对位：眼睛落在画面 30%，身体被对话框裁在胯部 */
+  var FRAME = {
+    full: { h: 0.84, top: 0.035 },
+    bust: { h: 1.32, eye: 0.30 }
+  };
+  function layoutSprite() {
+    var vh = window.innerHeight || 810;
+    var f = FRAME[state.frame] || FRAME.full;
+    var res = state.useAssets ? resolveSprite(state.art, state.mood, state.frame) : null;
+    var isExprBust = state.frame === 'bust' && res && res.isExprBust;
+    var h = vh * (isExprBust ? 1.0 : f.h);
+    var eyeFrac = (res && res.hasExpr && typeof res.eye === 'number') ? res.eye : EYE_FRAC;
+    var top = (f.eye != null) ? (vh * f.eye - h * eyeFrac) : vh * f.top;
+    sprite.style.height = h.toFixed(1) + 'px';
+    sprite.style.top = top.toFixed(1) + 'px';
+  }
+  function relayout() {
+    layoutSprite();
+    var img = document.querySelector('.sprite .sp.on') || document.querySelector('.sprite .sp');
+    if (img && img.naturalWidth) syncFig(img, img.src);
+  }
+
+  /* 姿态与前倾：只在神情变化、输入聚焦、说话时更新立绘 transform */
+  var raf = null, reduce = window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var lean = 0, leanT = 0;          // 光标进入输入框时她稍微前倾
+  function frameScale() {
+    var base = state.frame === 'bust' ? 1.012 : 1.02;
+    var k = 1;
+    if (state.typing) k *= base;     // 你在输入 → 她凑近一点
+    if (state.streaming) k *= 1.008; // 她在说话 → 镜头再推一点点
+    return k * (1 + lean * 0.012);
+  }
+  function writeFigTransform() {
+    if (!fig) return;
+    var m = MOOD[state.mood] || MOOD.normal;
+    var k = hasRealExpr() ? 0.35 : 1;
+    var tilt = m.tilt * k;
+    var pitch = m.pitch * k;
+    var yaw = m.yaw * k;
+    var dz = m.dz * k;
+    var lift = m.lift * k;
+    if (reduce) {
+      fig.style.transform = 'translateY(' + lift.toFixed(2) + 'px) rotate(' + tilt.toFixed(2) + 'deg) rotateX(' + pitch.toFixed(2) + 'deg)';
+      return;
+    }
+    fig.style.transform =
+      'perspective(1500px) translate3d(0,' + lift.toFixed(2) + 'px,' + dz.toFixed(2) + 'px)' +
+      ' rotateY(' + yaw.toFixed(2) + 'deg)' +
+      ' rotateX(' + pitch.toFixed(2) + 'deg)' +
+      ' rotate(' + tilt.toFixed(2) + 'deg)' +
+      ' scale(' + (frameScale() * m.sc).toFixed(4) + ')';
+  }
+  function loopLean() {
+    if (reduce) {
+      lean = leanT;
+      writeFigTransform();
+      raf = null;
+      return;
+    }
+    lean += (leanT - lean) * 0.06;
+    if (Math.abs(leanT - lean) <= 0.002) {
+      lean = leanT;
+      writeFigTransform();
+      raf = null;
+      return;
+    }
+    writeFigTransform();
+    raf = requestAnimationFrame(loopLean);
+  }
+
+  var msgEl = document.getElementById('msg');
+  if (msgEl) {
+    var nudge = function () {
+      if (reduce) { lean = leanT; writeFigTransform(); return; }
+      if (!raf) raf = requestAnimationFrame(loopLean);
+    };
+    msgEl.addEventListener('focus', function () { state.typing = true; leanT = 1; nudge(); });
+    msgEl.addEventListener('blur', function () { state.typing = false; leanT = 0; nudge(); });
+  }
+  sprite.classList.toggle('bust', state.frame === 'bust');
+  layoutSprite();
+  var rzT = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(rzT);
+    rzT = setTimeout(relayout, 120);
+  });
+  writeFigTransform();
+
+  /* 回复带来的表情：笑意、窘迫有余温，回到平常时先留一会儿，再慢慢收 */
+  var WARM_MOOD = { smile: 1, shy: 1 };
+  var relaxT = null, slowT = null;
+  function replyExpr(name) {
+    clearTimeout(relaxT); clearTimeout(slowT);
+    sprite.classList.remove('expr-slow');
+    if (name === 'normal' && WARM_MOOD[state.mood]) {
+      relaxT = setTimeout(function () {
+        sprite.classList.add('expr-slow');
+        setExpr('normal');
+        slowT = setTimeout(function () { sprite.classList.remove('expr-slow'); }, 1800);
+      }, 3500);
+      return;
+    }
+    setExpr(name);
+  }
+
+  /* 表情标记 [[expr:smile]]，没有就靠关键词兜底 */
+  var EXPR_RULES = [
+    ['surprised', /咦|什么？|竟然|怎么会|！？/],
+    ['angry', /荒唐|岂有|住手|够了|别得意|不必谢|自己解决|不许/],
+    ['shy', /别指望|看什么|不算什么|失礼|脸红|…别|不用管我|别多想/],
+    ['smile', /还行|不错|做得|勉强|好吧|就这样|当然|倒也不算差/],
+    ['serious', /必须|守住|承诺|认真|记住|战斗|誓|不能输/]
+  ];
+  function exprFromText(t) {
+    for (var i = 0; i < EXPR_RULES.length; i++) {
+      if (EXPR_RULES[i][1].test(t)) return EXPR_RULES[i][0];
+    }
+    return 'normal';
+  }
+
+  var LIGHT_OF = { night: 'night', day: 'day', dusk: 'dusk', slope: 'night', room: 'indoor', engawa: 'night', field: 'dusk' };
+  function applyScene(scene) {
+    document.body.dataset.scene = scene;
+    document.body.dataset.light = LIGHT_OF[scene] || 'night';
+    ambMix(scene);
+    var bgs = (assets && assets.backgrounds) || {};
+    var rel = state.useAssets ? bgs[scene] : '';
+    if (!rel) {
+      // 退回 SVG 景
+      document.body.classList.remove('has-bg');
+      bgA.classList.remove('on'); bgB.classList.remove('on');
+      return;
+    }
+    var url = assetUrl(rel);
+    var next = bgIdx === 0 ? bgB : bgA;
+    var prev = bgIdx === 0 ? bgA : bgB;
+    var img = new Image();
+    img.onload = function () {
+      next.style.backgroundImage = 'url("' + url + '")';
+      next.classList.add('on');
+      prev.classList.remove('on');
+      bgIdx = 1 - bgIdx;
+      document.body.classList.add('has-bg');
+    };
+    img.onerror = function () { document.body.classList.remove('has-bg'); };
+    img.src = url;
+  }
+
+  function updateExprButtons() {
+    var sp = (assets && assets.sprites) || {};
+    var hasArt = state.useAssets && Object.keys(sp).some(function (k) { return sp[k]; });
+    var seg = panel.querySelector('[data-seg="expr"]');
+    // 神情不依赖差分图，只要有真立绘就能用
+    if (seg) [].forEach.call(seg.querySelectorAll('button'), function (b) { b.disabled = !hasArt; });
+    var art = panel.querySelector('[data-seg="art"]');
+    if (art) {
+      [].forEach.call(art.querySelectorAll('button'), function (b) {
+        b.disabled = !hasArt || !sp[b.dataset.v];
+      });
+    }
+  }
+
+  /* ================= 提示音 ================= */
+  var actx = null;
+  function beep(freq, dur, gain) {
+    if (!state.sfx) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.value = 0; o.connect(g); g.connect(actx.destination);
+      var t = actx.currentTime;
+      g.gain.linearRampToValueAtTime(gain || .05, t + .012);
+      g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+      o.start(t); o.stop(t + dur + .02);
+    } catch (e) {}
+  }
+  var SFX = {
+    open: function () { beep(520, .16, .07); },
+    close: function () { beep(360, .14, .06); },
+    move: function () { beep(880, .05, .035); },
+    ok: function () { beep(660, .1, .06); setTimeout(function () { beep(990, .12, .05); }, 60); }
+  };
+
+  /* ================= 环境音：程序合成，不占素材 =================
+     五个场景共用一段褐噪，靠滤波 + 增益摆出各自的声音：夜街有风有远处车流有虫，
+     和室只剩屋子里的低频，草原风最大。切场景时按层交叉淡化，不会“咔”一下。 */
+  var AMB_MIX = {
+    night:  { wind: .34, city: .30, hush: .26, chirp: .010, windHz: 300 },
+    day:    { wind: .30, city: .40, hush: .16, chirp: .000, windHz: 460 },
+    dusk:   { wind: .38, city: .24, hush: .18, chirp: .002, windHz: 420 },
+    slope:  { wind: .52, city: .14, hush: .10, chirp: .004, windHz: 520 },
+    room:   { wind: .10, city: .00, hush: .34, chirp: .000, windHz: 180 },
+    engawa: { wind: .18, city: .00, hush: .20, chirp: .012, windHz: 260 },
+    field:  { wind: .48, city: .00, hush: .08, chirp: .006, windHz: 700 }
+  };
+  var AMB_VOL = { low: .34, mid: .62, high: 1 };
+  var amb = { ctx: null, master: null, buf: null, layers: {}, started: false };
+
+  function ambInit() {
+    if (amb.ctx) return true;
+    var C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return false;
+    try { amb.ctx = new C(); } catch (e) { return false; }
+    var ctx = amb.ctx;
+    amb.master = ctx.createGain();
+    amb.master.gain.value = 0;
+    amb.master.connect(ctx.destination);
+    // 褐噪：比白噪厚，风声和街底噪都靠它
+    var len = Math.floor(ctx.sampleRate * 6);
+    var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var d = buf.getChannelData(0), last = 0;
+    for (var i = 0; i < len; i++) {
+      var w = Math.random() * 2 - 1;
+      last = (last + 0.021 * w) / 1.021;
+      d[i] = last * 3.4;
+    }
+    amb.buf = buf;
+    return true;
+  }
+
+  function wobble(param, hz, depth, base) {
+    var ctx = amb.ctx;
+    if (base != null) param.value = base;
+    var l = ctx.createOscillator(); l.type = 'sine'; l.frequency.value = hz;
+    var g = ctx.createGain(); g.gain.value = depth;
+    l.connect(g); g.connect(param); l.start();
+  }
+
+  function ambBuildLayers() {
+    if (amb.built) return;
+    var ctx = amb.ctx;
+    /* 每条底噪：src → 滤波 → 起伏(am) → 场景电平(g) → 主输出。
+       起伏放在电平前面，电平归零时这一层就真的没声了（不然 LFO 会把气声漏回 0 的地方）。 */
+    function bed(name, type, freq, q, wob, hpHz) {
+      var src = ctx.createBufferSource();
+      src.buffer = amb.buf; src.loop = true;
+      var f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = q;
+      var am = ctx.createGain(); am.gain.value = 1;
+      var g = ctx.createGain(); g.gain.value = 0;
+      if (hpHz) {
+        // 掐掉次低频，否则风听起来只有“嗡”，没有“气”
+        var hp = ctx.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = hpHz; hp.Q.value = .6;
+        src.connect(hp); hp.connect(f);
+      } else {
+        src.connect(f);
+      }
+      f.connect(am); am.connect(g); g.connect(amb.master);
+      src.start(0, Math.random() * 5);
+      amb.layers[name] = { f: f, am: am, g: g, src: src };
+      if (wob) wobble(am.gain, wob[0], wob[1], wob[2]);
+    }
+    bed('wind', 'lowpass', 320, .8, [.057, .24, .76], 150);
+    bed('city', 'bandpass', 460, .9, [.083, .30, .70]);
+    bed('hush', 'lowpass', 105, .9, null, 40);
+    // 风的截止频率缓慢游走，才有“一阵一阵”的感觉
+    wobble(amb.layers.wind.f.frequency, .047, 110);
+
+    // 虫鸣：高频正弦 + 快速调幅 + 更慢的一层“时有时无”
+    var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 4380;
+    var chirpAm = ctx.createGain(); chirpAm.gain.value = 0;
+    wobble(chirpAm.gain, 23, .5);
+    var lv = ctx.createGain(); lv.gain.value = 0;
+    var sw = ctx.createGain(); sw.gain.value = .5;
+    wobble(sw.gain, .11, .5);
+    o.connect(chirpAm); chirpAm.connect(lv); lv.connect(sw); sw.connect(amb.master);
+    o.start();
+    amb.layers.chirp = { g: lv, sw: sw };
+    amb.built = true;
+  }
+
+  function ambMix(scene) {
+    if (!amb.started) return;
+    var m = AMB_MIX[scene] || AMB_MIX.night;
+    var t = amb.ctx.currentTime, L = amb.layers;
+    if (L.wind) {
+      L.wind.g.gain.setTargetAtTime(m.wind, t, 1.6);
+      L.wind.f.frequency.setTargetAtTime(m.windHz, t, 2.6);
+    }
+    if (L.city) L.city.g.gain.setTargetAtTime(m.city, t, 1.8);
+    if (L.hush) L.hush.g.gain.setTargetAtTime(m.hush, t, 2.2);
+    if (L.chirp) L.chirp.g.gain.setTargetAtTime(m.chirp, t, 1.4);
+  }
+
+  function ambLevel() {
+    if (!amb.ctx) return;
+    var v = state.amb ? (AMB_VOL[state.ambvol] || .62) : 0;
+    amb.master.gain.setTargetAtTime(v, amb.ctx.currentTime, .8);
+  }
+
+  function ambStart() {
+    if (!state.amb) return;
+    if (!ambInit()) return;
+    ambBuildLayers();
+    amb.started = true;
+    try { if (amb.ctx.state === 'suspended') amb.ctx.resume(); } catch (e) {}
+    ambMix(state.scene);
+    ambLevel();
+  }
+  function ambSet() { ambStart(); ambLevel(); }
+
+  /* ================= 打字机（支持流式追加） ================= */
+  var raw = '';        // 完整文本（含表情标记）
+  var shown = 0;       // 已显示字数
+  var timer = null;
+  var acc = 0;
+  var onFinish = null;
+  var skip = false;
+
+  function clean(s) {
+    // 去掉完整标记 + 去不完整的尾部标记
+    return s.replace(/\[\[\s*expr\s*:\s*\w*\s*\]\]/gi, '').replace(/\[\[\s*expr[\s\S]*$/i, '');
+  }
+
+  function beginReply(done) {
+    raw = ''; shown = 0; acc = 0; skip = false; onFinish = done;
+    txtEl.textContent = '';
+    lineEl.classList.remove('quiet','more');
+    if (!timer) timer = setInterval(pump, 16);
+  }
+
+  function pump() {
+    var target = clean(raw);
+    var per = skip ? 0.6 : SPEED[state.speed];
+    acc += 16;
+    var n = Math.floor(acc / per);
+    if (n > 0 && shown < target.length) {
+      acc -= n * per;
+      var take = target.slice(shown, shown + n);
+      txtEl.appendChild(document.createTextNode(take));
+      shown += take.length;
+      lineEl.scrollTop = lineEl.scrollHeight;
+      lineEl.classList.toggle('more', lineEl.scrollHeight > lineEl.clientHeight + 4);
+    } else if (n > 0) {
+      acc = 0;
+    }
+    if (shown >= target.length && !state.streaming) finish();
+  }
+
+  function finish() {
+    var target = clean(raw);
+    if (shown < target.length) {              // 收尾补齐
+      txtEl.appendChild(document.createTextNode(target.slice(shown)));
+      shown = target.length;
+    }
+    // 表情标记那一行会留下空白，收尾时统一去掉
+    var finalText = target.replace(/\s+$/, '');
+    if (txtEl.textContent !== finalText) txtEl.textContent = finalText;
+    if (timer) { clearInterval(timer); timer = null; }
+    acc = 0;
+    lineEl.classList.add('quiet');
+    lineEl.classList.toggle('more', lineEl.scrollHeight > lineEl.clientHeight + 4);
+    var bandEl = document.querySelector('.band');
+    if (bandEl) bandEl.classList.add('done');
+    var m = raw.match(/\[\[\s*expr\s*:\s*(\w+)\s*\]\]/i);
+    if (m) replyExpr(m[1].toLowerCase());
+    else if (raw) replyExpr(exprFromText(raw));
+    var cb = onFinish; onFinish = null;
+    if (cb) cb();
+  }
+
+  function say(text, done) {
+    var bandEl = document.querySelector('.band');
+    if (bandEl) bandEl.classList.remove('done');
+    raw = text; shown = 0; acc = 0;
+    txtEl.textContent = '';
+    lineEl.classList.remove('quiet');
+    state.streaming = false;
+    onFinish = done;
+    if (!timer) timer = setInterval(pump, 16);
+  }
+
+  function skipTyping() { skip = true; acc = 1e6; }
+
+  /* ================= 后端 ================= */
+  var pageId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  var FALLBACK_BASE = 'http://127.0.0.1:8787';
+  var BASE = /^http/.test(location.protocol) ? location.origin : FALLBACK_BASE;
+  var serverOnline = null;
+  var online = null;
+
+  function probe(base) {
+    return fetch(base + '/health', { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error('bad health');
+      return r.json();
+    });
+  }
+
+  function health() {
+    if (window.MahoyoConn) {
+      window.MahoyoConn.refresh(false);
+      return;
+    }
+    probe(BASE)
+      .catch(function () {
+        if (BASE === FALLBACK_BASE) throw new Error('offline');
+        BASE = FALLBACK_BASE;                 // 同源没服务，退回本机代理
+        return probe(BASE);
+      })
+      .then(function (j) {
+        serverOnline = true;
+        online = j.backend !== 'none';
+        var tag = j.style === 'openai' ? 'OpenAI 兼容'
+                : j.style === 'anthropic' ? 'Anthropic 兼容' : '';
+        beEl.textContent = j.backend === 'acp'
+          ? 'Antigravity ACP · ' + j.model
+          : j.backend === 'agy'
+          ? 'Antigravity · ' + j.model
+          : j.backend === 'api'
+          ? 'API · ' + j.model + (tag ? ' · ' + tag : '')
+          : j.backend === 'cli' ? '命令行 · ' + j.model : '未配置（点此配置连接）';
+        beEl.style.color = online ? 'var(--accent)' : 'rgba(220,140,140,.9)';
+        beEl.title = j.backend === 'api'
+          ? (j.base || '') + (j.lastError ? '\n上次错误：' + j.lastError : '')
+          : (j.lastError ? '上次错误：' + j.lastError : '');
+      })
+      .catch(function () {
+        serverOnline = false;
+        online = false;
+        beEl.textContent = '离线（未启动 server.py）';
+        beEl.style.color = 'rgba(220,140,140,.9)';
+      });
+  }
+
+  function streamChat(messages, h) {
+    abortCtrl = new AbortController();
+    fetch(BASE + '/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mahoyo': '1'
+      },
+      body: JSON.stringify({ messages: messages.slice(-17), pageId: pageId, memory: {notes:notes, turns:turns}, chatOnly:true }),
+      signal: abortCtrl.signal
+    }).then(function (r) {
+      if (!r.ok) {
+        return r.text().then(function (t) {
+          var msg = t;
+          try { msg = JSON.parse(t).error || t; } catch (e) {}
+          throw new Error(r.status + ' ' + msg);
+        });
+      }
+      var reader = r.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      var sawDone = false;
+
+      function handleBlock(block) {
+        var dataParts = [];
+        block.split('\n').forEach(function (l) {
+          if (l.indexOf('data:') === 0) {
+            var part = l.slice(5);
+            if (part.charAt(0) === ' ') part = part.slice(1);
+            dataParts.push(part);
+          }
+        });
+        var data = dataParts.join('\n').trim();
+        if (!data || data === '[DONE]') return;
+        var ev;
+        try { ev = JSON.parse(data); } catch (e) { return; }
+        if (!ev || typeof ev !== 'object') return;
+        if (ev.open && h.onOpen) h.onOpen(ev);
+        if (ev.tool !== undefined && ev.tool !== null && h.onTool) {
+          var toolTxt = typeof ev.tool === 'string'
+            ? ev.tool
+            : (ev.tool && ev.tool.title ? String(ev.tool.title) : String(ev.tool));
+          if (toolTxt) h.onTool(toolTxt);
+        }
+        if (ev.permission && typeof ev.permission === 'object' && h.onPermission) {
+          h.onPermission(ev.permission);
+        }
+        if (typeof ev.delta === 'string' && ev.delta) h.onDelta(ev.delta);
+        if (ev.error) throw new Error(String(ev.error));
+        if (ev.done) { sawDone = true; if (h.onDone) h.onDone(ev); }
+      }
+
+      function drain() {
+        return reader.read().then(function (res) {
+          if (res.done) {
+            buf += dec.decode();
+            buf = buf.replace(/\r\n/g, '\n');
+            if (buf.trim()) {
+              buf.split('\n\n').forEach(function (b) { if (b.trim()) handleBlock(b); });
+              buf = '';
+            }
+            if (!sawDone) throw new Error('连接中断，请重试');
+            return;
+          }
+          buf += dec.decode(res.value, { stream: true });
+          buf = buf.replace(/\r\n/g, '\n');
+          var i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            var block = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            handleBlock(block);
+          }
+          return drain();
+        });
+      }
+      return drain();
+    }).catch(function (err) {
+      if (err && (err.name === 'AbortError' || /abort/i.test(err.message || ''))) {
+        h.onAbort && h.onAbort();
+        return;
+      }
+      h.onError(err);
+    });
+  }
+
+  var requestId = 0;
+  function send(text) {
+    if (state.busy || stale) return;
+    var id = ++requestId;
+    var previousMood = state.mood;
+    state.busy = true; state.streaming = true;
+    writeFigTransform();
+    document.body.classList.add('busy');
+    sendBtn.disabled = true;
+    input.value = '';
+    if (window.MahoyoConn) window.MahoyoConn.onChatStart();
+
+    hist.push({ role: 'user', content: text });
+
+    var reply = '';
+
+    beginReply(function () {
+      state.busy = false; state.streaming = false;
+      writeFigTransform();
+      document.body.classList.remove('busy');
+      sendBtn.disabled = false;
+      abortCtrl = null;
+      if (window.MahoyoConn) window.MahoyoConn.onReplyFinish();
+      if (id === requestId && clean(reply).trim()) {
+        hist.push({role:'assistant', content:clean(reply).trim()});
+        turns++;
+        remember(text);
+        saveBook();
+      } else {
+        hist.pop();
+        setMood(previousMood,true);
+        if (!input.value) input.value = text;
+      }
+      renderLog();
+    });
+
+    streamChat(hist, {
+      onOpen: function (ev) {
+        if (window.MahoyoConn) window.MahoyoConn.onStreamOpen(ev);
+      },
+      onTool: function (toolTxt) {
+        if (window.MahoyoConn) window.MahoyoConn.onTool(toolTxt);
+      },
+      onPermission: function (perm) {
+        if (window.MahoyoConn) window.MahoyoConn.onPermission(perm);
+      },
+      onDelta: function (d) { if (id === requestId) { reply += d; raw += d; } },
+      onError: function (err) {
+        if (id !== requestId) return;
+        reply = '';
+        state.streaming = false;
+        writeFigTransform();
+        var msg = String(err.message || err);
+        if (window.MahoyoConn) window.MahoyoConn.onAbortOrError(/Failed to fetch|NetworkError|503/.test(msg));
+        raw = /Failed to fetch|NetworkError/i.test(msg) ? '连接中断 · 请检查本机服务后重试。' :
+          '发送失败 · ' + msg.replace(/^\d+\s+/, '').slice(0, 90);
+        shown = 0;
+        txtEl.textContent = '';
+        skipTyping();
+      },
+      onDone: function () {
+        if (id !== requestId) return;
+        if (window.MahoyoConn) window.MahoyoConn.onStreamEnd();
+        state.streaming = false;
+        writeFigTransform();
+      },
+      onAbort: function () {
+        if (id !== requestId) return;
+        if (window.MahoyoConn) window.MahoyoConn.onAbortOrError(false);
+        state.streaming = false;
+        reply = '';
+        writeFigTransform();
+      }
+    });
+  }
+
+  function stopStream() {
+    if (abortCtrl) abortCtrl.abort();
+    if (state.streaming) { requestId++; raw = "已停止回复"; shown = 0; txtEl.textContent = ""; }
+    if (window.MahoyoConn) window.MahoyoConn.onAbortOrError(false);
+    state.streaming = false;
+    writeFigTransform();
+    skipTyping();
+  }
+
+  /* ================= 记录 ================= */
+  function renderLog() {
+    while (logBody.firstChild) logBody.removeChild(logBody.firstChild);
+    if (!hist.length) {
+      var emptyEl = document.createElement('div');
+      emptyEl.className = 'empty';
+      emptyEl.textContent = '还没有记录。';
+      logBody.appendChild(emptyEl);
+      return;
+    }
+    for (var i = 0; i < hist.length; i++) {
+      if (hist[i].role !== 'user') continue;
+      var pairEl = document.createElement('div');
+      pairEl.className = 'pair';
+      var uEl = document.createElement('div');
+      uEl.className = 'u';
+      uEl.textContent = hist[i].content;
+      pairEl.appendChild(uEl);
+      var a = hist[i + 1] && hist[i + 1].role === 'assistant' ? hist[i + 1].content : '';
+      if (a) {
+        var sEl = document.createElement('div');
+        sEl.className = 's';
+        sEl.textContent = a;
+        pairEl.appendChild(sEl);
+      }
+      logBody.appendChild(pairEl);
+    }
+    logBody.scrollTop = logBody.scrollHeight;
+  }
+
+  /* ================= 菜单 / 面板 ================= */
+  function syncOverlays() {
+    var any = !!(state.panelOpen || state.logOpen || state.connOpen);
+    document.body.classList.toggle('overlay-open', any);
+    document.body.classList.toggle('panel-open', !!(state.panelOpen || state.connOpen));
+  }
+  function setOpen(open) {
+    state.open = open;
+    document.body.classList.toggle('menu-open', open);
+    menu.classList.toggle('open', open);
+    if (open) { hint.classList.remove('on'); SFX.open(); focusRow(0); }
+    else SFX.close();
+    if (!open && (state.panelOpen || state.logOpen || state.connOpen)) {
+      setPanel(false); setLog(false); setConn(false);
+    }
+  }
+  function setPanel(open) {
+    state.panelOpen = open;
+    panel.classList.toggle('open', open);
+    syncOverlays();
+    if (open) { health(); updateExprButtons(); }
+  }
+  function setLog(open) {
+    state.logOpen = open;
+    logPanel.classList.toggle('open', open);
+    syncOverlays();
+    if (open) { refreshMemory(); renderLog(); }
+  }
+  function setConn(open) {
+    if (state.connOpen === open) return;
+    state.connOpen = open;
+    if (connPanel) connPanel.classList.toggle('open', open);
+    syncOverlays();
+    if (open) {
+      hint.classList.remove('on');
+      SFX.open();
+      if (window.MahoyoConn) window.MahoyoConn.onPanelOpen();
+    } else {
+      SFX.close();
+      if (window.MahoyoConn) window.MahoyoConn.onPanelClose();
+    }
+  }
+
+  var rows = [].slice.call(menu.querySelectorAll('.mrow'));
+  function focusRow(i) {
+    rows.forEach(function (r) { r.classList.remove('focus'); });
+    if (rows[i]) rows[i].classList.add('focus');
+    menu.dataset.focus = String(i);
+  }
+  function act(name) {
+    if (name === 'conn') { setConn(true); SFX.ok(); return; }
+    if (name === 'settings') { setPanel(true); SFX.ok(); return; }
+    if (name === 'history') { setLog(true); SFX.ok(); return; }
+    if (name === 'new') {
+      if (!window.MahoyoApp.confirmReset()) return;
+      setOpen(false);
+      if (window.MahoyoConn) {
+        window.MahoyoConn.resetSession({ fromMenu: true });
+      } else {
+        hist = [];
+        renderLog();
+        say('……重新开始。说吧。');
+      }
+      input.focus();
+      return;
+    }
+    if (name === 'back') setOpen(false);
+  }
+  rows.forEach(function (r, i) {
+    r.addEventListener('mouseenter', function () { SFX.move(); focusRow(i); });
+    r.addEventListener('click', function (e) { e.stopPropagation(); act(r.dataset.act); });
+  });
+
+  document.getElementById('panelBack').addEventListener('click', function () { setPanel(false); });
+  document.getElementById('logBack').addEventListener('click', function () { setLog(false); });
+
+  /* 设置里的分段按钮 */
+  panel.querySelectorAll('.seg').forEach(function (seg) {
+    seg.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || b.disabled) return;
+      seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      SFX.ok();
+      var kind = seg.dataset.seg, v = b.dataset.v;
+      if (kind === 'scene') { state.scene = v; applyScene(v); }
+      if (kind === 'theme') { state.theme = v; document.body.dataset.theme = v; }
+      if (kind === 'expr') { setMood(v, true); }
+      if (kind === 'art') { setArt(v, true); }
+      if (kind === 'frame') {
+        state.frame = v;
+        sprite.classList.toggle('bust', v === 'bust');
+        if (state.useAssets && assets) {
+          var res = resolveSprite(state.art, state.mood, state.frame);
+          sprite.classList.toggle('has-expr', !!(res && res.hasExpr));
+          if (res && res.hasExpr) swapSprite(assetUrl(res.rel), false);
+        }
+        relayout();
+        writeFigTransform();
+      }
+      if (kind === 'sfx') { state.sfx = v === 'on'; if (state.sfx) SFX.ok(); }
+      if (kind === 'amb') { state.amb = v === 'on'; ambSet(state.amb); }
+      if (kind === 'ambvol') { state.ambvol = v; ambLevel(); }
+      if (kind === 'speed') { state.speed = v; }
+      if (kind === 'assets') {
+        state.useAssets = v === 'auto';
+        curExpr = '';
+        applyAssets();
+        applyScene(state.scene);
+      }
+      savePrefs();
+    });
+  });
+
+  /* 点空白处开关菜单；点对话框跳过打字 */
+  stage.addEventListener('click', function (e) {
+    if (
+      e.target.closest('.menu') ||
+      e.target.closest('.panel') ||
+      e.target.closest('.log') ||
+      e.target.closest('.perm-dock') ||
+      e.target.closest('.conn-guide') ||
+      e.target.closest('.model-tag')
+    ) return;
+    if (e.target.closest('.band')) {
+      if (timer) skipTyping();
+      return;
+    }
+    setOpen(!state.open);
+  });
+  menu.addEventListener('click', function (e) { if (e.target === menu) setOpen(false); });
+
+  /* 环境音要等一次真实交互才允许出声（浏览器自动播放策略） */
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function () { ambStart(); }, { once: true, passive: true });
+  });
+
+  /* 键盘 */
+  document.addEventListener('keydown', function (e) {
+    if (state.panelOpen || state.logOpen || state.connOpen) {
+      if (e.key === 'Escape') {
+        if (state.connOpen) setConn(false);
+        if (state.panelOpen) setPanel(false);
+        if (state.logOpen) setLog(false);
+        e.preventDefault();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (state.open) setOpen(false);
+      e.preventDefault();
+      return;
+    }
+    if (!state.open) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      var cur = Number(menu.dataset.focus || 0);
+      var next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, cur + 1) : Math.max(0, cur - 1);
+      focusRow(next); SFX.move();
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var idx = Number(menu.dataset.focus || 0);
+      if (rows[idx]) act(rows[idx].dataset.act);
+    }
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = input.value.trim();
+    if (!text) return;
+    if (state.busy) return;
+    send(text);
+  });
+  stopBtn.addEventListener('click', stopStream);
+
+  /* ================= 启动 ================= */
+  restorePrefs();
+  loadManifest().then(function (m) {
+    assets = m;
+    applyAssets();
+    health();
+    setTimeout(function () {
+      if (state.busy || raw) return;
+      if (hist.length) {
+        raw = hist[hist.length - 1].content;
+        txtEl.textContent = raw;
+        shown = raw.length;
+        lineEl.classList.add('quiet');
+        lineEl.scrollTop = lineEl.scrollHeight;
+        return;
+      }
+      say(turns ? '……您来了。' : '……有什么事吗？', function () {
+        hint.classList.add('on');
+        setTimeout(function () { hint.classList.remove('on'); }, 4200);
+      });
+    }, 420);
+  });
+
+  /* 调试参数：?menu ?panel ?log ?scene=day ?theme=mahoyo ?svg */
+  var q = location.search;
+  if (/frame=(full|bust)/.test(q)) {
+    state.frame = RegExp.$1;
+    sprite.classList.toggle('bust', state.frame === 'bust');
+    var fb = panel.querySelector('[data-seg="frame"] button[data-v="' + state.frame + '"]');
+    if (fb) { [].forEach.call(fb.parentNode.children, function (x) { x.classList.remove('on'); }); fb.classList.add('on'); }
+    if (typeof relayout === 'function') relayout();
+  }
+  var mScene = q.match(/scene=(\w+)/);
+  if (mScene && LIGHT_OF[mScene[1]]) {
+    state.scene = mScene[1];
+    document.body.dataset.scene = mScene[1];
+    document.body.dataset.light = LIGHT_OF[mScene[1]];
+    var sb = panel.querySelector('[data-seg="scene"] button[data-v="' + state.scene + '"]');
+    if (sb) { [].forEach.call(sb.parentNode.children, function (x) { x.classList.remove('on'); }); sb.classList.add('on'); }
+  }
+  var mMoodQ = q.match(/mood=(\w+)/);
+  if (mMoodQ && MOOD[mMoodQ[1]]) state.mood = mMoodQ[1];
+  if (/theme=mahoyo/.test(q)) { state.theme = 'mahoyo'; document.body.dataset.theme = 'mahoyo'; }
+  if (/\bsvg\b/.test(q)) { state.useAssets = false; }
+  if (/debug/.test(q)) { window.__amb = amb; window.__state = state; window.__MOOD = MOOD; }
+  if (/menu/.test(q)) setTimeout(function () { menu.style.transition = 'none'; setOpen(true); }, 250);
+  if (/panel/.test(q)) setTimeout(function () { menu.style.transition = 'none'; setOpen(true); setPanel(true); }, 250);
+  if (/conn/.test(q)) setTimeout(function () { setConn(true); }, 250);
+  if (/log/.test(q)) setTimeout(function () { setLog(true); }, 250);
+
+  window.MahoyoApp = {
+    getBase: function () { return BASE; },
+    getFallbackBase: function () { return FALLBACK_BASE; },
+    setBase: function (b) { BASE = b; },
+    setOnline: function (reachable, activeOk) {
+      serverOnline = !!reachable;
+      online = !!activeOk;
+    },
+    openConn: function () { setConn(true); },
+    closeConn: function () { setConn(false); },
+    closeSkinPanel: function () { setPanel(false); },
+    stopStreamIfBusy: function () {
+      if (state.busy || state.streaming) stopStream();
+    },
+    confirmReset: function (changingProvider) {
+      if (stale || state.busy) { alert(stale ? '请先刷新页面。' : '请先停止当前回复。'); return false; }
+      if (changingProvider && (notes || turns)) {
+        return confirm('保存后会清空当前对话。下次发送时，本地记忆会提供给所选模型。继续吗？');
+      }
+      return !hist.length || confirm('当前对话记录将被清空，保留本地记忆。继续吗？');
+    },
+    clearContext: function (silent) {
+      requestId++;
+      renewPage();
+      setMood('normal',true);
+      if (state.busy || state.streaming) stopStream();
+      if (timer) { clearInterval(timer); timer = null; }
+      hist = [];
+      saveBook();
+      renderLog();
+      if (!silent) {
+        say(turns ? '……我在听。' : '……有什么事吗？');
+      } else {
+        raw = turns ? '……我在听。' : '……有什么事吗？';
+        shown = raw.length;
+        txtEl.textContent = raw;
+        lineEl.classList.add('quiet');
+        lineEl.classList.remove('more');
+      }
+    },
+    sfxOk: function () { SFX.ok(); },
+    sfxOpen: function () { SFX.open(); }
+  };
+})();
+</script>
+<script src="connection.js"></script>
+</body>
+</html>
