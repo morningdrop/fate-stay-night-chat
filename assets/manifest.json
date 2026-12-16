@@ -1,0 +1,87 @@
+{
+  "_说明": "立绘与背景都在 assets/ 下。sprites 的键就是设置页的按钮（normal 为默认）；backgrounds 的键对应场景按钮。留空则退回内置 SVG。smile/serious/angry/shy 是**表情差分槽**：放了图就换图，留空就由 index.html 用神情（姿态+光）顶上。",
+  "character": "Saber",
+  "sprites": {
+    "normal": "saber/01-shirt.png",
+    "sweater": "saber/02-sweater.png",
+    "armor": "saber/03-armor.png",
+    "sword": "saber/04-armor-sword.png",
+    "alter": "saber/05-alter.png",
+    "alterSword": "saber/07-alter-sword.png",
+    "alt": "saber/06-pants.png",
+    "smile": "",
+    "serious": "",
+    "angry": "",
+    "shy": ""
+  },
+  "exprSets": {
+    "casual": {
+      "bust": {
+        "eye": 0.207,
+        "normal": "saber/expr/bust/normal.png",
+        "smile": "saber/expr/bust/smile.png",
+        "serious": "saber/expr/bust/serious.png",
+        "angry": "saber/expr/bust/angry.png",
+        "shy": "saber/expr/bust/shy.png",
+        "surprised": "saber/expr/bust/surprised.png"
+      },
+      "full": {
+        "eye": 0.165,
+        "normal": "saber/expr/full/normal.png",
+        "smile": "saber/expr/full/smile.png",
+        "serious": "saber/expr/full/serious.png",
+        "angry": "saber/expr/full/angry.png",
+        "shy": "saber/expr/full/shy.png",
+        "surprised": "saber/expr/full/surprised.png"
+      }
+    }
+  },
+  "artSet": {
+    "normal": "casual"
+  },
+  "backgrounds": {
+    "night": "bg/hd/crossing-night.jpg",
+    "day": "bg/hd/crossing-day.jpg",
+    "dusk": "bg/hd/crossing-dusk.jpg",
+    "slope": "bg/hd/slope-night.jpg",
+    "room": "bg/hd/room-night.jpg",
+    "engawa": "bg/hd/engawa-night.jpg",
+    "field": "bg/field-dusk.png"
+  },
+  "sprite": {
+    "cx": "74%"
+  },
+  "fit": {
+    "normal": {
+      "cx": "74%"
+    },
+    "sweater": {
+      "cx": "74%"
+    },
+    "armor": {
+      "cx": "74%"
+    },
+    "sword": {
+      "cx": "74%"
+    },
+    "alter": {
+      "cx": "74%"
+    },
+    "alterSword": {
+      "cx": "74%"
+    },
+    "alt": {
+      "cx": "74%"
+    }
+  },
+  "labels": {
+    "normal": "白衬衫",
+    "sweater": "毛衣",
+    "armor": "铠甲",
+    "sword": "持剑",
+    "alter": "黑铠",
+    "alterSword": "黑铠·剑",
+    "alt": "长裤"
+  },
+  "_构图": "立绘几何在 index.html 的 FRAME 表里：full=站姿占屏84%、头顶留3.5vh；bust=按眼线对位（眼睛落在画面30%）。cx 是人物中心点的横向位置。"
+}
