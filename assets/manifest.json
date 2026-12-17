@@ -46,7 +46,14 @@
     "slope": "bg/hd/slope-night.jpg",
     "room": "bg/hd/room-night.jpg",
     "engawa": "bg/hd/engawa-night.jpg",
-    "field": "bg/field-dusk.png"
+    "field": "bg/field-dusk.png",
+    "morning": "bg/hd/morning.png",
+    "homeDay": "bg/hd/homeDay.png",
+    "homeDusk": "bg/hd/homeDusk.png",
+    "homeNight": "bg/hd/homeNight.png",
+    "shopDay": "bg/hd/shopDay.png",
+    "shopDusk": "bg/hd/shopDusk.png",
+    "shopNight": "bg/hd/shopNight.png"
   },
   "sprite": {
     "cx": "74%"
