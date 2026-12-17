@@ -45,6 +45,16 @@
   body[data-light="day"] #day{opacity:1}
   body[data-light="day"] #night{opacity:0}
   body[data-light="day"].has-bg #day{opacity:0}
+  /* 无自备图片时也能分辨街口、商店街与家中。 */
+  .local-place{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .local-place g.place{opacity:0;transition:opacity .55s}
+  body:not(.has-bg)[data-scene^="home"] #inside,
+  body:not(.has-bg)[data-scene="room"] #inside,
+  body:not(.has-bg)[data-scene^="shop"] #shops{opacity:1}
+  body[data-light="dusk"] #day{opacity:1;filter:sepia(.75) brightness(.79) saturate(1.6)}
+  body[data-light="dusk"] #night,body.has-bg[data-light="dusk"] #day{opacity:0}
+  body[data-light="night"] .local-place,body[data-light="indoor"] .local-place{filter:brightness(.68)}
+  body[data-light="dusk"] .local-place{filter:sepia(.4) brightness(.86)}
   .vignette{position:absolute;inset:0;pointer-events:none;z-index:2;
     background:radial-gradient(120% 85% at 50% 42%,transparent 38%,rgba(2,6,10,.72) 100%)}
   body[data-light="indoor"] .vignette{
@@ -478,6 +488,37 @@
     </svg>
   </div>
 
+  <svg class="local-place" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <pattern id="panes" width="118" height="98" patternUnits="userSpaceOnUse">
+        <rect width="118" height="98" fill="#eeddb6" fill-opacity=".65" stroke="#604632" stroke-width="8"/>
+      </pattern>
+      <pattern id="awning" width="64" height="90" patternUnits="userSpaceOnUse">
+        <path fill="#9a4436" d="M0 0h32v90H0z"/><path fill="#e4cd9f" d="M32 0h32v90H32z"/>
+      </pattern>
+      <g id="store">
+        <rect width="520" height="800" fill="#495358"/>
+        <rect x="15" y="45" width="490" height="235" fill="#243640"/>
+        <path d="M25 270V55h470v215M260 55v215" stroke="#91a5a7" stroke-width="10" fill="none"/>
+        <rect x="16" y="396" width="490" height="348" fill="#f0ce86"/>
+        <path d="M0 670h510M0 555h510M130 390v360M380 390v360" stroke="#433e38" stroke-width="13"/>
+        <path d="M0 280h520l50 110H0Z" fill="url(#awning)"/>
+        <path d="M0 390h570" stroke="#552e29" stroke-width="13"/>
+        <rect x="85" y="158" width="350" height="88" fill="#25454b" stroke="#cdaf78" stroke-width="4"/>
+        <text x="260" y="218" fill="#f4e1b9" font-size="46" text-anchor="middle" letter-spacing="8">CAFE</text>
+      </g>
+    </defs>
+    <g id="shops" class="place">
+      <use href="#store"/><use href="#store" transform="translate(1600 82) scale(.83 .9) translate(-520 0)"/>
+    </g>
+    <g id="inside" class="place">
+      <path fill="#876b4c" fill-rule="evenodd" d="M0 0H1600V900H0Z M175 110H1425V685H175Z"/>
+      <path fill="url(#panes)" d="M175 110H565V685H175Z M1035 110H1425V685H1035Z"/>
+      <path fill="none" stroke="#402e27" stroke-width="28" d="M0 100H1600M0 698H1600M175 0V900M1425 0V900M565 100V698M1035 100V698"/>
+      <path fill="#af9869" d="M0 732H1600V900H0Z"/>
+      <path stroke="#4e4939" stroke-width="9" d="M625 732L280 900M975 732l345 168"/>
+    </g>
+  </svg>
   <div class="vignette"></div>
   <div class="spot"></div>
   <div class="haze"></div>
@@ -573,7 +614,7 @@
     <div class="sub">E N V I R O N M E N T</div>
     <div class="row"><span class="k">场景</span>
       <div class="seg" data-seg="scene">
-        <button data-v="night" class="on">夜街</button><button data-v="day">白昼</button><button data-v="dusk">黄昏</button><button data-v="slope">坂道</button><button data-v="room">和室</button><button data-v="engawa">檐廊</button><button data-v="field">草原</button>
+        <button data-v="auto" class="on">自动</button><button data-v="night">夜街</button><button data-v="day">白昼</button><button data-v="dusk">黄昏</button><button data-v="slope">坂道</button><button data-v="room">和室</button><button data-v="engawa">檐廊</button><button data-v="field">草原</button>
       </div>
     </div>
     <div class="row"><span class="k">色调</span>
@@ -631,6 +672,7 @@
   <section class="log" id="logPanel" aria-label="对话记录">
     <h2>对 话 记 录</h2>
     <div class="sub">L O G · 本浏览器保存最近 200 轮</div>
+    <div id="clockInfo" class="privacy"></div>
     <details id="memory">
       <summary>本地记忆　<span id="memInfo"></span></summary>
       <p>自动摘记明确的称呼、喜好和「请记住…」。可逐行修改或删除。新对话沿用记忆。</p>
@@ -706,6 +748,85 @@
   }).slice(-400) : [];
   var notes = typeof book.notes === 'string' ? book.notes.slice(0,1600) : '';
   var turns = Number.isSafeInteger(book.turns) ? book.turns : 0;
+  // 用本机时间计算日历日期，不用相隔的小时数猜测“昨天”。
+  var autoScene = readLocal(prefsKey).autoScene !== false;
+  var metAt = Number(book.metAt) || 0, lastAt = Number(book.lastAt) || 0;
+  var place = ['home','street'].includes(book.place) ? book.place : '';
+  var placeAt = Number(book.placeAt) || 0;
+  var clockOffset = 0, greeting = '', greetedDay = null, clockSeq = 0;
+  function nowMs() { return Date.now() + clockOffset; }
+  function dayNumber(ms) {
+    var d = new Date(ms);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  }
+  function period(ms) {
+    var h = new Date(ms).getHours();
+    return h < 5 ? '深夜' : h < 11 ? '早晨' : h < 13 ? '中午' :
+      h < 17 ? '下午' : h < 19 ? '傍晚' : h < 23 ? '晚上' : '深夜';
+  }
+  function stamp(ms) {
+    if (!ms) return '未记录';
+    var d = new Date(ms), pad = n => String(n).padStart(2,'0');
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+period(ms)+' '+pad(d.getHours())+':'+pad(d.getMinutes());
+  }
+  function journey(text) {
+    var dest = '';
+    text.split(/[，。！；,;!\n]/).forEach(function(part) {
+      if (/昨天|前天|昨晚|上次|以前|明天|后天|改天|等会|待会|一会儿|下次|打算|想去|想回|如果|假如|要是|之后|以后再|不|没|别|还未|吗|[?？]/.test(part)) return;
+      if (/刚回家|回家了|回到家|到家了|刚到家|我回来了|在家里|回家吧|^回家$|回客厅/.test(part)) dest='home';
+      else if (/去逛街|逛街了|出门购物|逛街吧|在逛街|上街了|出门逛|到了?商店街|在商店街|到街上|在街上|去购物|去商场/.test(part)) dest='street';
+    });
+    return dest;
+  }
+  function sceneFor(ms) {
+    var phase = period(ms), dusk = phase==='傍晚', dark = phase==='晚上'||phase==='深夜';
+    if (place === 'street') return dark ? 'shopNight' : dusk ? 'shopDusk' : 'shopDay';
+    if (place !== 'home') return dark ? 'night' : dusk ? 'dusk' : 'day';
+    return dark ? 'homeNight' : dusk ? 'homeDusk' : 'homeDay';
+  }
+  var sceneNames = {morning:'家中檐廊', homeDay:'家中客厅',homeDusk:'家中客厅',homeNight:'家中客厅',
+    shopDay:'商店街',shopDusk:'商店街',shopNight:'市区街道',night:'街口',day:'街口',dusk:'街口',
+    room:'和室',slope:'坂道',engawa:'檐廊',field:'草原'};
+  function followScene(ms) {
+    if (placeAt && dayNumber(ms-5*3600000)>dayNumber(placeAt-5*3600000) && ms-placeAt>=3*3600000) place='';
+    if (!autoScene) return;
+    var next = sceneFor(ms);
+    if (next!==state.scene) { state.scene = next; if (assets) applyScene(next); }
+  }
+  function timeContext(ms) {
+    var days = lastAt ? dayNumber(ms)-dayNumber(lastAt) : null;
+    return {now:stamp(ms), first:stamp(metAt), last:stamp(lastAt), days:days,
+      minutes:lastAt && ms>=lastAt ? Math.floor((ms-lastAt)/60000) : null,
+      location:sceneNames[state.scene], greeting:greeting};
+  }
+  function updateClock() {
+    var ms = nowMs();
+    followScene(ms);
+    document.getElementById('clockInfo').textContent = '本机时间　'+stamp(ms)+
+      (metAt ? '　·　初见 '+stamp(metAt) : '') + (lastAt ? '　·　上次交谈 '+stamp(lastAt) : '');
+  }
+  function welcomeBack() {
+    var ms=nowMs(), day=dayNumber(ms);
+    if (!turns || !lastAt || lastAt>ms || state.busy || stale || greetedDay===day ||
+        day<=dayNumber(lastAt) || ms-lastAt<3*3600000) return false;
+    greetedDay=day;
+    var salutation = {早晨:'早安。',中午:'中午好。',下午:'下午好。',傍晚:'傍晚好。',晚上:'晚上好。',深夜:'……还醒着吗？'}[period(ms)];
+    var firstNight = metAt && day-dayNumber(metAt)===1 && new Date(metAt).getHours()>=18;
+    greeting=salutation+(period(ms)==='早晨' && firstNight ? '昨晚初次见面，没想到这么快又见到您了。' :
+      period(ms)==='早晨' ? '昨夜休息得好吗？' : day-dayNumber(lastAt)>=3 ? '有些日子没见了。' : '又见面了。');
+    setMood('smile',true);
+    say(greeting);
+    return true;
+  }
+  function syncClock() {
+    var start=Date.now(), seq=++clockSeq;
+    updateClock();
+    return fetch(BASE+'/clock',{cache:'no-store'}).then(r=>r.json()).then(function(result){
+      var end=Date.now();
+      if(seq===clockSeq && Number.isFinite(result.ms) && end-start<3000 && end>=start)
+        clockOffset=Math.round(result.ms-(start+end)/2);
+    }).catch(function(){clockOffset=0;}).finally(updateClock);
+  }
   var stale = false;
   window.addEventListener('storage', function (e) {
     if (e.key === bookKey || e.key === null) {
@@ -719,7 +840,7 @@
   function saveBook() {
     if (stale) return;
     hist = hist.slice(-400);
-    writeLocal(bookKey, {history:hist, notes:notes, turns:turns, mood:state.mood});
+    writeLocal(bookKey, {metAt:metAt,lastAt:lastAt,place:place,placeAt:placeAt,history:hist, notes:notes, turns:turns, mood:state.mood});
   }
   function remember(text) {
     var lines = notes ? notes.split('\n') : [];
@@ -761,7 +882,7 @@
   };
   document.getElementById('memClear').onclick = function () {
     if (stale || state.busy || !confirm('清除本浏览器的对话、称呼和全部记忆，回到初次见面？此操作无法撤销。')) return;
-    turns = 0; notes = ''; hist = [];
+    turns = 0; notes = ''; hist = []; metAt=lastAt=placeAt=0; place=''; greeting=''; greetedDay=null; updateClock();
     renewPage();
     window.MahoyoApp.clearContext(true);
     refreshMemory();
@@ -773,7 +894,7 @@
       typeof state[k] === 'boolean' ? (state[k] ? 'on':'off') : state[k];
   }
   function savePrefs() {
-    var prefs = {};
+    var prefs = {autoScene:autoScene};
     prefNames.forEach(function(k){prefs[k] = preference(k);});
     writeLocal(prefsKey, prefs);
   }
@@ -783,11 +904,11 @@
       var seg = panel.querySelector('[data-seg="'+k+'"]');
       if (!seg) return;
       var buttons = Array.from(seg.querySelectorAll('button'));
-      if (buttons.some(function(b){return b.dataset.v === prefs[k];})) {
+      if (!(k === "scene" && autoScene) && buttons.some(function(b){return b.dataset.v === prefs[k];})) {
         if (k === 'assets') state.useAssets = prefs[k] === 'auto';
         else state[k] = typeof state[k] === 'boolean' ? prefs[k] === 'on' : prefs[k];
       }
-      buttons.forEach(function(b){b.classList.toggle('on', b.dataset.v === preference(k));});
+      buttons.forEach(function(b){b.classList.toggle('on', b.dataset.v === (k === 'scene' && autoScene ? 'auto' : preference(k)));});
     });
     document.body.dataset.theme = state.theme;
     sprite.classList.toggle('bust', state.frame === 'bust');
@@ -1159,7 +1280,10 @@
   }
 
   var LIGHT_OF = { night: 'night', day: 'day', dusk: 'dusk', slope: 'night', room: 'indoor', engawa: 'night', field: 'dusk' };
+  Object.assign(LIGHT_OF,{morning:'day',homeDay:'day',homeDusk:'dusk',homeNight:'indoor',shopDay:'day',shopDusk:'dusk',shopNight:'night'});
+  var bgVersion=0;
   function applyScene(scene) {
+    var ticket=++bgVersion;
     document.body.dataset.scene = scene;
     document.body.dataset.light = LIGHT_OF[scene] || 'night';
     ambMix(scene);
@@ -1176,13 +1300,14 @@
     var prev = bgIdx === 0 ? bgA : bgB;
     var img = new Image();
     img.onload = function () {
+      if(ticket!==bgVersion) return;
       next.style.backgroundImage = 'url("' + url + '")';
       next.classList.add('on');
       prev.classList.remove('on');
       bgIdx = 1 - bgIdx;
       document.body.classList.add('has-bg');
     };
-    img.onerror = function () { document.body.classList.remove('has-bg'); };
+    img.onerror = function () { if(ticket===bgVersion) document.body.classList.remove('has-bg'); };
     img.src = url;
   }
 
@@ -1234,6 +1359,8 @@
     engawa: { wind: .18, city: .00, hush: .20, chirp: .012, windHz: 260 },
     field:  { wind: .48, city: .00, hush: .08, chirp: .006, windHz: 700 }
   };
+  Object.assign(AMB_MIX,{morning:AMB_MIX.day,homeDay:AMB_MIX.room,homeDusk:AMB_MIX.room,homeNight:AMB_MIX.room,
+    shopDay:AMB_MIX.day,shopDusk:AMB_MIX.dusk,shopNight:AMB_MIX.night});
   var AMB_VOL = { low: .34, mid: .62, high: 1 };
   var amb = { ctx: null, master: null, buf: null, layers: {}, started: false };
 
@@ -1472,7 +1599,7 @@
         'Content-Type': 'application/json',
         'X-Mahoyo': '1'
       },
-      body: JSON.stringify({ messages: messages.slice(-17), pageId: pageId, memory: {notes:notes, turns:turns}, chatOnly:true }),
+      body: JSON.stringify({ messages: messages.slice(-17), pageId: pageId, memory: {notes:notes, turns:turns}, timing:timeContext(nowMs()), chatOnly:true }),
       signal: abortCtrl.signal
     }).then(function (r) {
       if (!r.ok) {
@@ -1561,7 +1688,11 @@
     input.value = '';
     if (window.MahoyoConn) window.MahoyoConn.onChatStart();
 
-    hist.push({ role: 'user', content: text });
+    var priorPlace=place, priorPlaceAt=placeAt;
+    var sentAt=nowMs(), dest=journey(text);
+    if(dest) { place=dest; placeAt=sentAt; }
+    followScene(sentAt);
+    hist.push({role:'user',content:text,at:sentAt});
 
     var reply = '';
 
@@ -1573,12 +1704,17 @@
       abortCtrl = null;
       if (window.MahoyoConn) window.MahoyoConn.onReplyFinish();
       if (id === requestId && clean(reply).trim()) {
-        hist.push({role:'assistant', content:clean(reply).trim()});
+        if (!turns) metAt=sentAt;
+        lastAt=nowMs();
+        greeting='';
+        hist.push({role:'assistant', content:clean(reply).trim(), at:lastAt});
+        updateClock();
         turns++;
         remember(text);
         saveBook();
       } else {
         hist.pop();
+        place=priorPlace; placeAt=priorPlaceAt; updateClock();
         setMood(previousMood,true);
         if (!input.value) input.value = text;
       }
@@ -1648,6 +1784,12 @@
       if (hist[i].role !== 'user') continue;
       var pairEl = document.createElement('div');
       pairEl.className = 'pair';
+      if(hist[i].at) {
+        var when=document.createElement('div');
+        when.className='privacy';
+        when.textContent=stamp(hist[i].at);
+        pairEl.appendChild(when);
+      }
       var uEl = document.createElement('div');
       uEl.className = 'u';
       uEl.textContent = hist[i].content;
@@ -1690,7 +1832,7 @@
     state.logOpen = open;
     logPanel.classList.toggle('open', open);
     syncOverlays();
-    if (open) { refreshMemory(); renderLog(); }
+    if (open) { updateClock(); refreshMemory(); renderLog(); }
   }
   function setConn(open) {
     if (state.connOpen === open) return;
@@ -1748,7 +1890,10 @@
       b.classList.add('on');
       SFX.ok();
       var kind = seg.dataset.seg, v = b.dataset.v;
-      if (kind === 'scene') { state.scene = v; applyScene(v); }
+      if (kind === 'scene') {
+        autoScene=v==='auto';
+        if(autoScene) followScene(nowMs()); else {state.scene=v;applyScene(v);}
+      }
       if (kind === 'theme') { state.theme = v; document.body.dataset.theme = v; }
       if (kind === 'expr') { setMood(v, true); }
       if (kind === 'art') { setArt(v, true); }
@@ -1841,12 +1986,25 @@
 
   /* ================= 启动 ================= */
   restorePrefs();
+  updateClock();
+  syncClock();
+  var readyForReturn=false;
+  function resumeTime() {
+    if(document.hidden || stale) return;
+    syncClock();
+    if(readyForReturn) welcomeBack();
+  }
+  document.addEventListener('visibilitychange',resumeTime);
+  window.addEventListener('focus',resumeTime);
+  setInterval(function(){if(!document.hidden) updateClock();},30000);
+  setInterval(function(){if(!document.hidden) syncClock();},300000);
   loadManifest().then(function (m) {
     assets = m;
     applyAssets();
     health();
     setTimeout(function () {
-      if (state.busy || raw) return;
+      readyForReturn=true;
+      if (state.busy || raw || welcomeBack()) return;
       if (hist.length) {
         raw = hist[hist.length - 1].content;
         txtEl.textContent = raw;
@@ -1873,7 +2031,7 @@
   }
   var mScene = q.match(/scene=(\w+)/);
   if (mScene && LIGHT_OF[mScene[1]]) {
-    state.scene = mScene[1];
+    autoScene=false; state.scene = mScene[1];
     document.body.dataset.scene = mScene[1];
     document.body.dataset.light = LIGHT_OF[mScene[1]];
     var sb = panel.querySelector('[data-seg="scene"] button[data-v="' + state.scene + '"]');
@@ -1903,14 +2061,17 @@
     stopStreamIfBusy: function () {
       if (state.busy || state.streaming) stopStream();
     },
-    confirmReset: function (changingProvider) {
+    confirmConnection: function (changed) {
+      if (stale || state.busy) { alert(stale ? '请先刷新页面。' : '请等当前回复结束或停止后再切换。'); return false; }
+      return !changed || !(hist.length || notes || turns) ||
+        confirm('切换后将保留对话。下次发送时，近期对话和本地记忆会提供给新连接。继续吗？');
+    },
+    confirmReset: function () {
       if (stale || state.busy) { alert(stale ? '请先刷新页面。' : '请先停止当前回复。'); return false; }
-      if (changingProvider && (notes || turns)) {
-        return confirm('保存后会清空当前对话。下次发送时，本地记忆会提供给所选模型。继续吗？');
-      }
       return !hist.length || confirm('当前对话记录将被清空，保留本地记忆。继续吗？');
     },
     clearContext: function (silent) {
+      greeting="";
       requestId++;
       renewPage();
       setMood('normal',true);

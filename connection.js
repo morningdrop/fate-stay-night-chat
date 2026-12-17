@@ -358,7 +358,7 @@
 
       ui.btnTest = el('button', 'conn-btn', '测试连接');
       ui.btnTest.type = 'button';
-      ui.btnSave = el('button', 'conn-btn primary', '保存并重置对话');
+      ui.btnSave = el('button', 'conn-btn primary', '保存并继续对话');
       ui.btnSave.type = 'button';
       ui.btnReset = el('button', 'conn-btn danger', '重置会话');
       ui.btnReset.type = 'button';
@@ -801,9 +801,15 @@
     }
 
     function handleSave() {
-      if (busyReq || !app.confirmReset(true)) return;
+      if (busyReq) return;
       var payload = collectPayload();
       if (!validateBeforeSubmit(payload)) return;
+      var next = payload.backend === 'auto'
+        ? (serverState.hasKey ? 'api' : serverState.hasAgy ? 'acp' : serverState.hasCli ? 'cli' : 'none')
+        : payload.backend;
+      var changed = next !== serverState.active || (next === 'api' &&
+        (payload.apiBase !== serverState.apiBase || !!payload.apiKey));
+      if (!app.confirmConnection(changed)) return;
       setButtonsDisabled(true);
       setStatus('info', '正在保存连接设置…');
 
@@ -816,15 +822,14 @@
             setStatus('err', '保存失败：' + (res.error || res.message || '服务端拒绝了该配置'));
             return;
           }
-          /* 保存成功：清空输入框中的 Key（绝不驻留），清空旧聊天上下文，并同步最新状态 */
+          /* 保存成功：清空输入框中的 Key（绝不驻留），保留对话与当前会话标识 */
           ui.inputApiKey.value = '';
           formDirty = false;
           cleanupStreamOverlays();
-          app.clearContext(true);
           app.sfxOk();
           return fetchSettings(true).then(function () {
             renderModelCandidates();
-            setStatus('ok', (res.message || '设置已保存生效') + '（已清空旧对话上下文）');
+            setStatus('ok', (res.message || '设置已保存生效') + '，下一条消息将接着当前对话。');
           });
         })
         .catch(function (err) {

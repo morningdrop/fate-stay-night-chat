@@ -22,6 +22,7 @@ Fate/stay night 模拟对话网页 · 后端代理（Python 3.9 标准库版：A
 """
 
 import atexit
+import time
 import json
 import os
 import re
@@ -2066,6 +2067,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
             self._send_json(200, build_public_settings())
             return
 
+        if pathname == '/clock':
+            self._send_json(200, {'ms': time.time_ns() // 1000000})
+            return
+
         if pathname == '/health':
             snap = get_runtime_snapshot()
             active = snap['active']
@@ -2246,6 +2251,17 @@ class ProxyHandler(BaseHTTPRequestHandler):
         if payload.get('chatOnly') is True:
             snap = dict(snap, work=False, workspace='')
         background = chat_memory(payload.get('memory'))
+        timing = payload.get('timing')
+        current = ''
+        if isinstance(timing, dict):
+            labels = {'now': '当前时间', 'first': '初见', 'last': '上次交谈',
+                      'days': '相隔日历天数', 'minutes': '相隔分钟',
+                      'location': '当前画面', 'greeting': '本次打开时你已说过的问候'}
+            facts = {label: str(timing[key])[:90] for key, label in labels.items()
+                     if timing.get(key) is not None and timing[key] != ''}
+            current = '【本机时空记录，仅供参考】' + json.dumps(facts, ensure_ascii=False) + '\n【用户刚说】\n'
+        if active_backend != 'acp':
+            background += current
         if background and active_backend != 'acp':
             messages[-1] = dict(messages[-1], content=background + messages[-1]['content'])
         if active_backend == 'none':
@@ -2367,6 +2383,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     timeout=parse_timeout_seconds(AGY_TIMEOUT, 180.0),
                     raw_message_count=len(full_messages),
                     chat_background=background,
+                    turn_context=current,
                 )
                 set_last_error('')
                 self._write_sse({'done': True, 'backend': 'acp', 'style': 'acp'})

@@ -8,6 +8,18 @@
 2. 如需替换夜晚背景，在 `assets/bg/hd/` 放入横向图片 `crossing-night.jpg`。
 3. 运行 `python3 server.py`，在「皮肤设置」选择素材「自动」，刷新网页。使用「内置」可随时切回剪影。
 
+## 自动场景的背景文件
+
+以下图片都放在 `assets/bg/hd/` 下。只放自己需要的即可，缺少图片时会显示内置矢量场景。
+
+| 地点 | 白天 | 黄昏 | 夜晚 |
+| --- | --- | --- | --- |
+| 初见街口 | `crossing-day.jpg` | `crossing-dusk.jpg` | `crossing-night.jpg` |
+| 逛街 | `shopDay.png` | `shopDusk.png` | `shopNight.png` |
+| 回家 | `homeDay.png` | `homeDusk.png` | `homeNight.png` |
+
+请同时把「皮肤设置」中的「素材」和「场景」选为「自动」。刷新后发送「我们去逛街吧」或「回家了」检查效果。
+
 ## 表情与场景
 
 半身图放到 `assets/saber/expr/bust/`，全身图放到 `assets/saber/expr/full/`。同一组图片应保持相同尺寸、透明边距与眼睛位置。

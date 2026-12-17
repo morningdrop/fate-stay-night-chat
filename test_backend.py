@@ -931,12 +931,14 @@ class BackendTestCase(unittest.TestCase):
                 'POST',
                 '/chat',
                 body={'messages': [{'role': 'user', 'content': secret_msg_1}],
+                      'timing': {'now':'2026-12-16 晚上 21:30'},
                       'memory': {'notes': '称呼：小雨', 'turns': 8}, 'chatOnly': True},
             )
             st2, _, raw2 = self._request(
                 'POST',
                 '/chat',
                 body={
+                    'timing': {'now':'2026-12-17 早晨 08:10', 'days':1, 'location':'商店街'},
                     'messages': [
                         {'role': 'user', 'content': secret_msg_1},
                         {'role': 'assistant', 'content': '我在。请讲。'},
@@ -987,7 +989,11 @@ class BackendTestCase(unittest.TestCase):
         self.assertIn(secret_msg_1, p1_txt)
         self.assertIn('称呼：小雨', p1_txt)
         self.assertNotIn('称呼：小雨', logged)
-        self.assertEqual(p2_txt, secret_msg_2)
+        self.assertIn('21:30', p1_txt)
+        self.assertIn('早晨 08:10', p2_txt)
+        self.assertIn('商店街', p2_txt)
+        self.assertTrue(p2_txt.endswith(secret_msg_2))
+        self.assertNotIn(secret_msg_1, p2_txt)
         self.assertNotIn(server.PERSONA[:20], p2_txt)
 
         # 切换型号调用 session/set_model 而无需重建进程

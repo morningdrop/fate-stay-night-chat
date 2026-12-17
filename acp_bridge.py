@@ -1007,6 +1007,7 @@ class AcpBridge:
         timeout=None,
         raw_message_count=None,
         chat_background='',
+        turn_context='',
     ):
         """
         执行一轮 ACP 对话：
@@ -1068,6 +1069,9 @@ class AcpBridge:
                 self._next_turn_id += 1
                 turn_id = self._next_turn_id
 
+            if turn_context:
+                messages = list(messages)
+                messages[-1] = dict(messages[-1], content=turn_context + messages[-1]['content'])
             if was_first_turn:
                 if chat_background:
                     messages = list(messages)
